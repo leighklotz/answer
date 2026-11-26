@@ -11,9 +11,9 @@ if [ -t 0 ]; then
 fi
 
 ANSWER_MD_COMMAND='lowdown -t term'
-RAW_TEE_MODE=''
-MARKDOWN_TEE_MODE=''
-JSON_MODE=''
+RAW_TEE_MODE=0
+MARKDOWN_TEE_MODE=0
+JSON_MODE=0
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -39,7 +39,7 @@ done
 # Read stdin and pass through the core infer engine to guarantee a resolved state.
 
 resolved_history=$(_infer)
-if [[ ! $? ]]; then
+if [[ $? -ne 0 ]]; then
    if [[ -n "${LOG_QUERIES}" ]]; then
        printv -v msg "Cannot extract assistant message content from\n%s\n" "$resolved_history"
        log_and_exit 1 "$msg"
@@ -48,7 +48,7 @@ if [[ ! $? ]]; then
    fi
 fi
 
-# Print a newline to stderr to move the cursor past the cache icons 
+# Print a newline to stderr to move the cursor past the cache icons
 # before the final output is printed to stderr console.
 if [ -t 1 ]; then
   printf '\n' >&2
@@ -66,7 +66,7 @@ if [ -z "$assistant_text" ] || [ "$assistant_text" = "null" ]; then
    fi
 fi
 
-# --tee 
+# --tee
 # If --tee is active, always output the text preview to stderr for human readability.
 if [[ $RAW_TEE_MODE -eq 1 ]]; then
     # stderr: assistant text

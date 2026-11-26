@@ -20,7 +20,11 @@ while [[ $# -gt 0 ]]; do
         --answer) ANSWER_MODE="1"; shift ;;
         --) break ;;
         --help) echo "Usage: ask [-i|--input] [--use-system-message] [--tee|-t] [prompt]" >&2; exit 0;;
-        --*|-*) echo "unrecognized option $1"; exit 0 ;;
+        --*|-*)
+            echo "ask: unrecognized option $1" >&2
+            echo "Usage: ask [-i|--input] [--use-system-message] [--tee|-t] [prompt]" >&2
+            exit 1
+            ;;
         *) break ;;
     esac
 done
@@ -31,7 +35,7 @@ prompt="$*"
 # If stdin is a pipe OR if we are in a TTY and -i was specified
 if [[ ! -t 0 || "$PLAIN_INPUT" == "1" ]]; then
     _mktemp_reg 'ask.XXXXXX.txt' && stdin_tmp="$MKTEMP_REG"
-    
+
     # Prompt if we are in a TTY and -i was specified
     if [[ -t 0 && "$PLAIN_INPUT" == "1" ]]; then
         printf "%s Give input followed by Ctrl-D:\n" "$USER_INPUT_ICON" >&2
@@ -54,7 +58,7 @@ if [[ ! -t 0 || "$PLAIN_INPUT" == "1" ]]; then
         else
             # If it's not history and not -i, we treat the piped input as the content
             # but we don't set PLAIN_INPUT="1" because we want to preserve the prompt merge logic below
-            : 
+            :
         fi
     fi
 
@@ -99,7 +103,7 @@ if [[ ! -t 0 || "$PLAIN_INPUT" == "1" ]]; then
 elif [[ -n "$prompt" ]]; then
     log_debug "MODE: Interactive Command Line Argument (No stdin, no -i)"
 
-    messages=$(jq -n --arg p "$prompt" '[{"role":"user","content":$p}]')
+    messages=$(jq -n --arg p "$prompt" '[{role:"user", content:$p}]')
 else
     exit 1
 fi
@@ -124,10 +128,10 @@ if [ -n "$TEE_MODE" ]; then
 
     # Extract the last assistant reply
     assistant_reply=$(jq -r '.[-1].content // empty' <<< "$full_convo" 2>/dev/null)
-    
+
     # Print human-readable text to stderr
     printf '\n%s\n' "$assistant_reply" >&2
-    
+
     # Forward full JSON history to stdout
     printf "%s\n%s\n" "${PIPELINE_MAGIC_HEADER}" "$full_convo"
 elif [ -t 1 ] || [ -n "$ANSWER_MODE" ]; then
