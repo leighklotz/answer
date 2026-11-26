@@ -33,7 +33,7 @@ Restrictions:
     (bx cat -n HALLUX.md; bx cat README.md; bx ls -l; bx cat "$previous_input_file")  | ask "$prompt" | tools git minishell:read --total-iterations=60
 }
 
-d="${HOME}/wip/answer/.hallux/self-explore-${mdl}-$$"
+d="${HOME}/wip/answer/.hallux/self-assess-${mdl}-$$"
 mkdir -p "$d"
 round_1_out="$d/round-1.md"
 round_2_out="$d/round-2.md"
