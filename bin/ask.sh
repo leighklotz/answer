@@ -87,8 +87,11 @@ if [[ ! -t 0 || "$PLAIN_INPUT" == "1" ]]; then
         if [[ -n "$prompt" ]]; then
             new_msg=$(jq -n --arg p "$prompt" '{"role":"user","content":$p}')
             messages=$(jq -n -c --argjson n "$new_msg" --argjson h "$clean_stdin" '$h + [$n]' 2>/dev/null)
-            if [[ -z "$messages" ]] || ! jq -e '.' <<< "$messages" >/dev/null 2>&1; then
-                log_and_exit 1 "Failed to merge new prompt into conversation history."
+            if [[ -z "$messages" ]]; then
+                log_and_exit 1 "Failed to merge new prompt into conversation history: messsages is empty"
+            fi
+            if ! jq -e '.' <<< "$messages" >/dev/null 2>&1; then
+                log_and_exit 1 "Failed to merge new prompt into conversation history: messages is not parseable: $messages"
             fi
         else
             messages="$clean_stdin"
