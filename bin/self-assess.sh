@@ -15,7 +15,7 @@ function round {
     local round="$1"; shift
     local previous_input_file="$1"; shift
     local prompt_template='Your source code is two git repos named `answer` and `toolex`.
-The current pipeline running is `'"$0"'`.
+The current pipeline running is `%s`.
 Rounds: This is round %d and you are exploring %s. You cannot access other repos, but you can output whatever you need for round 2 in round 1. Round 2 will receive the output of round 1.
 Goal: Read the python and bash code and give an assessment of the harness.
 Restrictions:
@@ -29,7 +29,7 @@ Restrictions:
     - IMPORTANT: DO NOT CHANGE ANYTHING.
 '
     local prompt
-    printf -v prompt "$prompt_template" "$round" "$(pwd)"
+    printf -v prompt "$prompt_template" "$0" "$round" "$(pwd)"
     (bx cat -n HALLUX.md; bx cat README.md; bx ls -l; bx cat "$previous_input_file")  | ask "$prompt" | tools git minishell:read --total-iterations=60
 }
 

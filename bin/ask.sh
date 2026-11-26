@@ -77,21 +77,21 @@ if [[ ! -t 0 || "$PLAIN_INPUT" == "1" ]]; then
 
         log_debug "TEE_MODE=$TEE_MODE resolving incoming history"
         if ! clean_stdin=$(_infer < "$clean_stdin_tmp"); then
-            log_and_exit 1 "Inference failed while resolving prior conversation state."
+            log_and_exit 2 "Inference failed while resolving prior conversation state."
         fi
 
         if ! jq -e '.' <<< "$clean_stdin" >/dev/null 2>&1; then
-            log_and_exit 1 "$0:  infer returned invalid JSON."
+            log_and_exit 2 "$0:  infer returned invalid JSON."
         fi
 
         if [[ -n "$prompt" ]]; then
             new_msg=$(jq -n --arg p "$prompt" '{"role":"user","content":$p}')
             messages=$(jq -n -c --argjson n "$new_msg" --argjson h "$clean_stdin" '$h + [$n]' 2>/dev/null)
             if [[ -z "$messages" ]]; then
-                log_and_exit 1 "Failed to merge new prompt into conversation history: messsages is empty"
+                log_and_exit 2 "Failed to merge new prompt into conversation history: messsages is empty: new_mesg=$new_msg clean_stdin=$clean_stdin"
             fi
             if ! jq -e '.' <<< "$messages" >/dev/null 2>&1; then
-                log_and_exit 1 "Failed to merge new prompt into conversation history: messages is not parseable: $messages"
+                log_and_exit 2 "Failed to merge new prompt into conversation history: messages is not parseable: $messages"
             fi
         else
             messages="$clean_stdin"
