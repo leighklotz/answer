@@ -23,6 +23,7 @@ log_info "$assessment"
 
 cd ~/wip/answer/
 
+echo "output=$output" >&2
 
 (bx cat HALLUX.md ;
  bx cat "$assessment" ) |
