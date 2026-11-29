@@ -54,6 +54,16 @@ To prevent the accidental execution of incorrect or dangerous code in a pipeline
     * **`y`**: The selected content is sent to `stdout` for the next command.
     * **Any other key**: The process prints `🚫 discarded` to `stderr` and exits safely, preventing execution of potentially incorrect code.
 
+**No TTY?** If `/dev/tty` is unavailable — non-interactive shells, CI runners, containers, or bare shells with no controlling terminal — the gate cannot be answered. The script fails closed at the prompt rather than silently extracting and emitting code. This is the gate working as designed, not a bug. There is no flag or environment variable that disables it.
+
+## Scripted, CI & Automated Use
+
+`unfence` is a **human control gate**. It has no non-interactive mode and no `--yes` flag: every piped or redirected extraction is confirmed by a human at `/dev/tty`. There is nothing to opt in to, because opting out is deliberately not offered.
+
+- **Do not use `unfence` as a scripted or CI extractor.** For deterministic, non-interactive extraction (scripts, pipelines, CI), the documented path is [toolex](https://github.com/leighklotz/toolex). Automatic extraction is a user choice and is performed there, outside this tool.
+- **Do not expect a TTY-free bypass.** There is no `--yes`/`--no-confirm`/`-y` flag and no `UNFENCE_YES`/`UNFENCE_NO_CONFIRM` environment variable; the only gate-skipping is done in your own script by choosing toolex instead of unfence.
+- **Choosing toolex is the opt-in.** When your pipeline needs to run end-to-end without a human in the loop, invoke toolex explicitly (see the README and `doc/commands/` for how that integrates with the harness). `unfence` stays out of that path.
+
 ## Examples
 
 **1. Targeted Extraction (The "Language Sniper")**
@@ -82,3 +92,4 @@ Use it mid-pipeline to isolate code from a long conversational response before s
 ```bash
 # The extraction will resolve the JSON, show the preview on stderr, and save only the script to main.py
 ask "Write a C++ program that prints Hello World" | unfence > main.cpp && g++ main.cpp -o hello && ./hello
+```
