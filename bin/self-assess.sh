@@ -30,7 +30,7 @@ Restrictions:
 '
     local prompt
     printf -v prompt "$prompt_template" "$0" "$round" "$(pwd)"
-    (bx cat -n HALLUX.md; bx cat README.md; bx ls -l; bx cat "$previous_input_file")  | ask "$prompt" | tools git minishell:read --total-iterations=60
+    (bx cat -n HALLUX.md; bx cat README.md; bx ls -l; bx cat "$previous_input_file")  | ask "$prompt" | tools git minishell:read
 }
 
 d="${HOME}/wip/answer/.hallux/self-assess-${mdl}-$$"

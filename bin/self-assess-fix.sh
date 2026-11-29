@@ -33,6 +33,6 @@ Ignore other changes and focus on what is required to implement the specified it
 - IMPORTANT: Stay out of \`.gitignore\`-d files and dirs.
 - IMPORTANT: Stay out of any \`.hallux/\` directory. They contain many large temp files of indescribable provenance.
 
-Output: Output the change markdown document, Including changes to be made, files to be read, and files to be written in your plan." | tools minishell --total-iterations=60 | answer > "$output"
+Output: Output the change markdown document, Including changes to be made, files to be read, and files to be written in your plan." | tools minishell | answer > "$output"
 
 log_info "$output"
