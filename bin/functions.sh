@@ -322,7 +322,7 @@ function _infer () {
   log_info "model=$server_model"
 
   local enable_thinking="${ENABLE_THINKING:-true}"
-  local reasoning_effort="${REASONING_EFFORT:-medium}"
+  local reasoning_effort="${REASONING_EFFORT:-high}"
   local thinking_budget="${THINKING_BUDGET:-}"
 
   if [[ "$enable_thinking" == "false" || "$reasoning_effort" == "none" || "$reasoning_effort" == "off" ]]; then
