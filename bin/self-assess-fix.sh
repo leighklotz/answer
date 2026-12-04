@@ -1,5 +1,3 @@
-#!/bin/bash -eux
-
 #!/usr/bin/env -S bash -e
 set -o pipefail
 
