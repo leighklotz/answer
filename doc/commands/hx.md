@@ -42,6 +42,33 @@ These commands manage the active shell environment, LLM configurations, or repla
 | **`hx again`** | **Replay Previous Command:** Re-runs your last command automatically wrapped with `bx`, allowing for immediate follow-up queries. | Executes `_hx_again`. |
 | **`hx branch`** | **Workspace Branch:** Use this directory for saved outputs, named after the current git branch.. Todo: Connect to active provenance branch (the `provenance/hallux` reference). | Calls `branch.sh`. |
 
+#### Model name resolution
+
+The model name used by `hx model`, `hx set-model`, and inference is resolved in this
+order:
+
+1. `$HX_MODEL`, if set (no network call is made).
+2. The first loaded, text-capable model reported by `${VIA_API_CHAT_BASE}/models`.
+3. `${VIA_API_MODEL_INFO_ENDPOINT}`, if that variable is set.
+
+If none of these yields a usable name, resolution **fails loudly**: the command
+exits non-zero with a message on stderr and prints nothing on stdout. This covers
+an unreachable server, no models currently loaded, and unparsable responses.
+
+No placeholder model is substituted. The hard-coded `gpt-3.5` fallback is gone, as
+is the `'default'` fallback previously used inside `_infer` — a guessed name would
+otherwise flow into the request body and the cache fingerprint.
+
+`hx set-model` propagates that failure rather than exporting an empty `HX_MODEL`,
+so a failed resolution leaves your session unchanged and returns non-zero.
+
+```bash
+$ hx set-model            # with no HX_MODEL and no reachable server
+❌ ERROR in model.sh: unable to resolve model name: HX_MODEL is unset and ...
+$ echo $?
+1
+```
+
 ### 2. Interaction Provenance (`hx provenance ...`)
 Leveraging Git notes (using the `provenance/hallux` reference), this subcommand allows you to "bookmark" your terminal interactions, creating an auditable trail of command history and LLM responses directly within a repository's metadata without altering the actual git log itself.
 
@@ -57,7 +84,7 @@ When using `hx provenance add`, you can specify how the captured interaction is 
 
 | Mode | Emoji | Description / Use Case |
 | :--- | :--- | :--- |
-| **`what`** | 💭 | Captures as a standard text response. |
+| **`what`** | 💬 | Captures as a standard text response. |
 | **`why`** | 🧠 | Captures specifically as a reasoning/thinking trace. |
 | **`response`** | `➡️` | Marks the interaction explicitly as an LLM/tool response JSON payload. |
 | **`describe`** | 📜 | Records context as a plain-text descriptive note. |

@@ -199,6 +199,7 @@ function _infer_request_streaming() {
             -v icon="${STREAMING_ICON}" '
             /^data: / && !/\[DONE\]/ {
                 ++n
+
                 if (n % every == 0)
                     printf "%s", icon > "/dev/stderr"
             }
@@ -312,11 +313,8 @@ function _infer () {
 
   api_key="${OPENAI_API_KEY:-}"
   endpoint="${VIA_API_CHAT_BASE}/v1/chat/completions"
-  server_model="$(_get_model_name)"
-
-  if [ -z "$server_model" ]; then
-      log_warn "$VIA_API_CHAT_BASE has no default model loaded: using 'default'"
-      server_model='default'
+  if ! server_model="$(_get_model_name)"; then
+      log_and_exit 1 "unable to resolve model name: set HX_MODEL or check VIA_API_CHAT_BASE/loaded models"
   fi
 
   log_info "model=$server_model"
@@ -461,31 +459,136 @@ function _hx_again() {
     bx ${cmd/#bx /} 2>&1
 }
 
-# TODO: Find a better way to pick a model of multiple models are loaded
+# GETs a JSON endpoint and runs a jq filter over the response, keeping the
+# diagnostics from both stages.
+#
+#   $1 -- URL to GET
+#   $2 -- jq filter applied to the response body
+#   $3 -- human readable label for $1, used in log messages
+#
+# curl's and jq's own error messages are captured rather than discarded and
+# logged here, so that an unreachable or unauthorised endpoint can be told
+# apart from an endpoint that answered fine but yielded no usable value.
+#
+# Two details matter for those diagnostics to actually survive:
+#
+#   * --fail-with-body, not -f.  Plain -f throws the response body away on
+#     HTTP 4xx/5xx and leaves only "curl: (22) The requested URL returned
+#     error: 400", which says nothing about *why* the server refused.  The
+#     body is where the server puts the useful part (bad/missing bearer
+#     token, no model loaded, unknown model id), so it is kept and logged
+#     alongside curl's own message.  The rest of this file already uses
+#     --fail-with-body for exactly this reason.
+#
+#   * curl's and jq's stderr go to *separate* temp files.  Redirecting both
+#     stages into one file truncates it, so a jq failure would silently
+#     destroy the curl diagnostics that were captured earlier.
+#
+# Prints the filtered output on stdout and returns 0 when it is non-empty;
+# returns 1 when the request, the filter, or the result is unusable.
+function _fetch_model_name() {
+    local url="$1" filter="$2" label="$3"
+    local err jqerr rc body name
+
+    if ! _mktemp_reg 'modelname.err.XXXXXX'; then
+        return 1
+    fi
+    err="$MKTEMP_REG"
+
+    if ! _mktemp_reg 'modelname.jqerr.XXXXXX'; then
+        rm -f -- "$err"
+        return 1
+    fi
+    jqerr="$MKTEMP_REG"
+
+    rc=0
+    # --fail-with-body: keep the error payload on 4xx/5xx instead of discarding it.
+    body="$(curl --fail-with-body -sS "$url" "${AUTHORIZATION_PARAMS[@]}" 2>"$err")" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        log_warn "${label}: curl failed (exit ${rc}): $(tr '\n' ' ' < "$err")" >&2
+        # On a --fail-with-body failure $body holds the server's error document.
+        if [ -n "$body" ]; then
+            log_warn "${label}: response body: $(printf '%s' "$body" | tr '\n' ' ')" >&2
+        fi
+        rm -f -- "$err" "$jqerr"
+        return 1
+    fi
+
+    rc=0
+    name="$(printf '%s\n' "$body" | jq -r "$filter" 2>"$jqerr")" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        log_warn "${label}: jq failed (exit ${rc}): $(tr '\n' ' ' < "$jqerr")" >&2
+    fi
+
+    rm -f -- "$err" "$jqerr"
+
+    if [ "$rc" -ne 0 ]; then
+        return 1
+    fi
+
+    if [ -z "$name" ]; then
+        log_debug "${label}: no model name in response from $url" >&2
+        return 1
+    fi
+
+    printf '%s\n' "$name"
+    return 0
+}
+
+# Resolves the model name to use for inference.
+#
+# Resolution order:
+#   1. $HX_MODEL (explicit override)
+#   2. ${VIA_API_CHAT_BASE}/models -- first loaded, text-capable model
+#   3. ${VIA_API_MODEL_INFO_ENDPOINT} -- only if that variable is set
+#
+# On success the first resolved name is printed and 0 is returned.  When no
+# model can be resolved, a message is logged to stderr and 1 is returned.  No
+# placeholder model is ever substituted: silently guessing a name would flow
+# into the request body and the cache fingerprint.
+#
+# Transport-level problems (DNS, connection refused, HTTP 4xx/5xx, unparseable
+# JSON) are reported by _fetch_model_name before the resolution gives up, so
+# the operator can tell "nothing is listening" from "nothing is loaded".
+#
+# TODO: Find a better way to pick a model when multiple models are loaded
 # TODO: `hx models` or `hx model` might take filtering arguments (words to require in model name, or in .architecture)
-# 
 function _get_model_name() {
-    local model_names
-    if [ -z "$model_names" ]; then
+    local model_names endpoint
+
+    # 1. Explicit override wins; no network call needed.
+    if [ -n "${HX_MODEL:-}" ]; then
         model_names="$HX_MODEL"
     fi
+
+    # 2. Ask the server for the first loaded, text-capable model.
     if [ -z "$model_names" ]; then
-        model_names="$(curl -fsS "${VIA_API_CHAT_BASE}/models" "${AUTHORIZATION_PARAMS[@]}" | jq -r '
-          .data[] | 
+        endpoint="${VIA_API_CHAT_BASE}/models"
+        model_names="$(_fetch_model_name "$endpoint" '
+          .data[] |
           select(
-            .status.value == "loaded" and 
-            (.architecture.input_modalities | index("text") != null) and 
+            .status.value == "loaded" and
+            (.architecture.input_modalities | index("text") != null) and
             (.architecture.output_modalities | index("text") != null)
           ) | .id
-        ')"
+        ' "${VIA_API_CHAT_BASE}/models")" || model_names=""
     fi
+
+    # 3. Fall back to the model-info endpoint, if it is configured at all.
+    if [[ ( -z "$model_names" || "$model_names" == 'llama-server' ) && -n "${VIA_API_MODEL_INFO_ENDPOINT:-}" ]]; then
+        endpoint="${VIA_API_MODEL_INFO_ENDPOINT}"
+        model_names="$(_fetch_model_name "$endpoint" '.model_name // empty' "${VIA_API_MODEL_INFO_ENDPOINT}")" || model_names=""
+    fi
+
+    # Only the first resolved name is used.
+    model_names="$(printf "%s\n" "$model_names" | head -1)"
+
     if [ -z "$model_names" ] || [ "$model_names" == 'llama-server' ]; then
-        model_names=$(curl -s "${VIA_API_MODEL_INFO_ENDPOINT}" "${AUTHORIZATION_PARAMS[@]}" | jq -r -e -r .model_name 2> /dev/null)
+        log_error "unable to resolve model name: HX_MODEL is unset and ${VIA_API_CHAT_BASE}/models returned no text-capable loaded model (see the curl/jq diagnostics above if the endpoint was unreachable)"
+        return 1
     fi
-    if [ -z "$model_names" ] || [ "$model_names" == 'llama-server' ]; then
-        model_names="gpt-3.5"
-    fi
-    printf "%s\n" "${model_names}" | head -1
+
+    printf "%s\n" "$model_names"
     return 0
 }
 
@@ -550,7 +653,7 @@ function _relative_path() {
         up+="../"
     done
 
-    down="${target#"$common"}"
+    down="${target#"${common}"}"
     down="${down#/}"
 
     printf '%s%s\n' "$up" "$down"

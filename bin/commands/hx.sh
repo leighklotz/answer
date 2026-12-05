@@ -13,8 +13,8 @@ function usage() {
 
 case "$cmd" in
     set-model)
-        m="$("$SCRIPT_DIR/model.sh" "$@")"
-        printf '%s\\n' "$m"
+        m="$("$SCRIPT_DIR/model.sh" "$@")" || exit $?
+        printf '%s\n' "$m"
         ;;
     model)   "$SCRIPT_DIR/model.sh" "$@" ;;
     models)  "$SCRIPT_DIR/${cmd}.sh" "$@" ;;

@@ -7,7 +7,7 @@ source "${SCRIPT_DIR}/../functions.sh"
 
 # 1. If no arguments are provided, behave exactly as before (return the single primary model)
 if [[ $# -eq 0 ]]; then
-    _get_model_name
+    _get_model_name || exit $?
     exit 0
 fi
 
@@ -22,12 +22,18 @@ case "$1" in
     shift
     if [[ -z "$1" ]]; then
       # If no model name provided, try to find the current one and unload it.
-      m=$(_get_model_name)
-      [[ -n "$m" ]] && _unload_model "$m" || echo "No models currently loaded." >&2
+      # A resolution failure is a failure, not "nothing is loaded".
+      m="$(_get_model_name)" || exit $?
+      if [[ -z "$m" ]]; then
+        echo "No models currently loaded." >&2
+        exit 1
+      fi
+      _unload_model "$m"
+      exit $?
     else
       _unload_model "$1"
+      exit $?
     fi
-    exit 0
     ;;
 esac
 

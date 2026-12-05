@@ -51,7 +51,8 @@ function hx () {
             unset -f help
             ;;
         set-model)
-            HX_MODEL="$("$HX_HOME/bin/commands/hx.sh" set-model "$@")"
+            # Propagate a model-resolution failure instead of exporting an empty HX_MODEL.
+            HX_MODEL="$("$HX_HOME/bin/commands/hx.sh" set-model "$@")" || return 1
             export HX_MODEL
             ;;
         icons)
