@@ -12,7 +12,7 @@ fi
 # Capture the input into a variable to allow multiple passes
 input_data=$(cat)
 
-# Extract strictly the text string of the reasoning_content of the final assistant response.
+# Extract strictly the text string of the mesage of the final assistant response.
 assistant_text=$(jq -r '.choices[0].message.content           | select (. != null)' <<< "$input_data")
 
 printf "%s" "$CONVO_ICON" >&2
