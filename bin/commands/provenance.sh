@@ -55,7 +55,7 @@ function _provenance_add() {
 
             declare -A emoji=(
                 [what]="$CONVO_ICON"
-                [why]="$BRAIN_ICON"
+                [why]="$THINK_ICON"
                 [response]="$RESPONSE_ICON"
                 [describe]="$SCROLL_ICON"
                 [-]="$STDIN_ICON"
