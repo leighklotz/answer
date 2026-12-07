@@ -16,6 +16,8 @@ The first non-flag argument begins the prompt.
 
 `help` is a convenience command that automatically injects a specialized `SYSTEM_MESSAGE` into the LLM context to ensure highly technical, concise, and executable responses. While `ask` is a general-purpose state builder for any conversation type, `help` is tuned for efficiency: it is configured to provide direct answers and actionable code while **avoiding unnecessary exposition** (minimizing conversational "fluff").
 
+The `help` function is defined by `hx-bootstrap.sh` once `hx core` or `hx enable` or `hx` is called, and simply invokes `${HX_HOME}/bin/help.sh "$@"`; `hx disable` removes the function.
+
 The implementation **always overwrites** `SYSTEM_MESSAGE`, ignoring any `SYSTEM_MESSAGE` already present in the user's environment. By default it is the OS-aware `hallux help` identity (a command-line assistant in the Hallux harness that reports running on `$(uname -so)`), with brevity rules that default to the shortest answer a competent reader can act on, match explicitly requested depth, use proportional structure for multi-part or comparative questions, wrap all code in language-tagged fenced blocks, and offer no closing pleasantries. Defining the `HELP_SYSTEM_MESSAGE` environment variable replaces the built-in prompt. It then invokes:
 
 ```bash
@@ -49,27 +51,21 @@ As a wrapper of `ask`, it supports multiple input streams:
 
 ## Usage Patterns & Aliases
 
-The power of `help` is most evident when used in combination with other utilities or through the pre-defined productivity aliases provided by the toolchain:
+The power of `help` is most evident when used in combination with other `answer` utilities:
 
 ### 1. The "Code Transformation" Pattern
-Once enabled via `hx enable`, you can use these standard aliases to instantly pipe technical answers into an interpreter for execution or data processing.
+Once enabled via `hx enable`, you can use `help` and related commands to instantly pipe technical answers into an interpreter for execution or data processing.
 
-* **To Python (`to_python`)**: Transform a calculation, logic block, or algorithm into a runnable script and pass it directly to the `python` interpreter.
+* Transform a calculation, logic block, or algorithm into a runnable script and pass it directly to the `python` interpreter.
   ```bash
-    $ help "calculate the 10th fibonacci number" | to_python
-    65
-    ```
+  $ help "calculate the 10th fibonacci number using python" | unfence python | python
+  55
+  ```
 
-* **To Bash (`to_bash`)**: Generate shell commands and pipe them straight into a new bash process for immediate execution.
+* Generate shell commands and pipe them straight into a new bash process for immediate execution.
   ```bash
-    $ help "list all files larger than 1G in /tmp" | to_bash
-    ```
-
-* **To AWK (`to_awk`)**: Convert data processing logic into an `awk` script used as stdin to the `awk -f -` command.
-  ```bash
-    $ echo "1 2" | help "add them together and print result in awk syntax" | to_awk
-    3
-    ```
+  $ help "list all files larger than 1G in /tmp using bash" | unfence bash | bash
+  ```
 
 ### 2. Debugging & Diagnostics
 Pipe system logs or command outputs directly into `help` for instant, noise-free diagnosis:
