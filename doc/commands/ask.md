@@ -8,7 +8,7 @@
 ask [OPTIONS] [PROMPT...]
 ```
 
-The first non-flag argument begins the prompt.
+The first non-flag argument begins the prompt. All remaining words are joined with spaces into a single prompt, so `ask what is a monad again` and `ask "what is a monad again"` behave identically. Use `--` to stop option parsing early; everything after it is prompt text (the `--` itself is passed through as part of the prompt).
 
 ## Description
 
@@ -25,11 +25,14 @@ Routing is mode dependent:
 
 | Flag | Long form | Description |
 |------|-----------|-------------|
-| `-i` | `--input` | **Attachment Mode:** Forces `stdin` to be treated as a formal attachment. Content is appended after the prompt, separated by a blank line. In interactive terminals, this enables multi-line input terminated with `Ctrl-D`. |
+| `-i` | `--input` | **Attachment Mode:** Forces `stdin` to be treated as a formal attachment. Content is appended after the prompt, separated by a blank line. In interactive terminals, this enables multi-line input terminated with `Ctrl-D`; `ask` prints `💬 Give input followed by Ctrl-D:` to stderr first. |
 | `-t` | `--tee`   | **Observation Mode:** Resolves the turn via `_infer`, prints a human-readable preview of the assistant's response to **stderr** while passing the updated JSON conversation history through **stdout**. This allows you to monitor progress without breaking pipeline chains. |
 | `--use-system-message` | | Prepends the content of the `$SYSTEM_MESSAGE` environment variable as a `system` role message at the start of the session. |
 | `--answer` | | **Answer Mode:** Forces routing through `answer` even when stdout is not a TTY. The built message payload is piped to `answer` for immediate inference and plain-text output, equivalent to interactive terminal behavior. |
 | `--help` | | Print usage information and exit. `Usage: ask [-i\|--input] [--use-system-message] [--tee\|-t] [prompt]` |
+| `--` | | Stop option parsing; every following word becomes part of the prompt. |
+
+Any other flag (`-x`, `--xxx`) is rejected: `ask` prints `ask: unrecognized option …` plus the usage line to stderr and exits 1.
 
 ## Input Modes
 
@@ -40,8 +43,9 @@ The behavior of `ask` changes based on whether it is extending an existing conve
 | **Interactive (Terminal)** | No stdin / No flags | A single message `{"role":"user","content":$prompt}`. If stdout is a TTY the payload is piped to `answer`. |
 | **Piped (JSON History)** | `stdin` begins with `PIPELINE_MAGIC_HEADER` | Header is stripped, the JSON is resolved via `_infer`, and your new prompt is appended as a `user` role. If no prompt is given the resolved history is passed through unchanged. |
 | **Piped (Raw Text) + Prompt** | `stdin` is raw text and a prompt is provided, `-i` not set | A new JSON array is created with `{"role":"user","content": $prompt + "\n\nCONTEXT:\n" + $stdin}`. |
-| **Piped (Raw Text) + No Prompt** | `stdin` is raw text and no prompt provided | The input itself becomes the first message in a new conversation: `[{"role":"user","content": $stdin}]`. |
+| **Piped (Raw Text) + No Prompt** | `stdin` is raw text and no prompt provided | The input itself becomes the first message in a new conversation: `[{"role":"user","content": $stdin}]`. An empty pipe yields a message with empty content. |
 | **Attachment Mode (`-i`)** | `stdin` provided via pipe or TTY | Your prompt is followed by the piped content separated by a blank line: `{"role":"user","content": $prompt + "\n\n" + $stdin}`. |
+| **No stdin, no prompt** | TTY with no prompt words | Nothing is sent; `ask` exits 1 with no output. |
 
 ## Output Modes
 
@@ -51,7 +55,7 @@ The output behavior depends on how you are using it as part of a pipeline:
 | Mode | Context | stdout (Data stream) | stderr (Terminal Feedback) |
 |------|---------|-------------------|----------------------------|
 | **Extraction Endpoint** | Terminal or `--answer` mode, `... \| answer \| python` | Plain text from `answer` – raw content of the assistant's latest message. | Inference status icons and errors from `answer`. |
-| **Pipeline Mode** | Non-TTY, no `--tee`, no `--answer` | `PIPELINE_MAGIC_HEADER` + JSON messages for the next stage. | `💬` indicator. |
+| **Pipeline Mode** | Non-TTY, no `--tee`, no `--answer` | `PIPELINE_MAGIC_HEADER` + JSON messages for the next stage. | `💬` indicator; hovering it shows the first 32 characters of your last user message. |
 | **Observation Mode (`--tee`)** | Mid-pipeline inspection | `PIPELINE_MAGIC_HEADER` + full resolved JSON conversation array. | Human-readable assistant preview + inference status emojis. |
 
 ### 2. Visual Feedback (stderr)
@@ -69,6 +73,7 @@ These variables control how requests are constructed and sent to your API endpoi
 | `OPENAI_API_KEY` | _(empty)_ | Bearer token used for API authentication. |
 | `VIA_API_CHAT_BASE` | N/A (Required) | The base URL of the OpenAI-compatible API endpoint. |
 | `ENABLE_THINKING` | `true` | When set to `true`, includes specialized reasoning parameters (`thinking`/`enable_thinking`) in the request payload for supported models. |
+| `REASONING_EFFORT` | `high` | Reasoning depth (`low`, `medium`, `high`, `xhigh`, `none`). Sets the thinking budget when `THINKING_BUDGET` is unset; `none` disables reasoning. |
 | `VIA_MAX_TOKENS` | `65536` | The maximum number of tokens allowed for the completion response. |
 | `SYSTEM_MESSAGE`| _(empty)_ | Text used as the initial `system` role message when `--use-system-message` is active. |
 
@@ -78,7 +83,7 @@ These variables control how requests are constructed and sent to your API endpoi
 Get immediate assistance in your terminal session.
 ```bash
 $ ask "What is the capital of Japan?"
-💭
+✨
 The capital of Japan is Tokyo.
 ```
 
@@ -94,16 +99,16 @@ Yes, there is an error on line 42 regarding a connection timeout.
 Explicitly signal that the piped content should be treated as a formal file attachment for more precise reasoning.
 ```bash
 $ cat script.py | ask -i "Refactor this code"
-🧠✨
+✨🧠
 I have reviewed the attached script and suggest...
 ```
 
 **4. Chained Conversation (Pipeline Mode)**
-Maintain conversation history across multiple commands in a shell pipeline.
+Maintain conversation history across multiple commands in a shell pipeline. The last stage runs at your terminal, so its plain-text reply is printed directly.
 ```bash
 # Each command passes its JSON state to the next via stdout
 $ ask "Who is the President of France?" | ask "How old is he?"
-💭
+✨
 Emmanuel Macron is the President of France. He was born in 1977.
 ```
 
