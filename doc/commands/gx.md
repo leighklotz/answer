@@ -9,11 +9,13 @@ Each output is wrapped in Markdown code blocks via `bx`, making it suitable as i
     gx [REV] FILE
 
 * **`REV`**: The Git revision to compare against (e.g., a commit hash, branch name, or `HEAD~1`). Defaults to `HEAD`.
-* **`FILE`**: The path to the file relative to the repository root.
+* **`FILE`**: The path to the file relative to the current directory. It is resolved both as a working-tree file and as `$REV:./$FILE` in Git.
 
 **Requirements:**
 - Must be run within a Git repository.
 - Specified `FILE` must exist in your working tree as a regular file.
+
+Failing either requirement (wrong argument count included) prints a usage/error message to stderr and exits non-zero.
 
 ## Examples
 
