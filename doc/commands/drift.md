@@ -8,47 +8,28 @@ It is intended for detecting not just conversational boilerplate and lazy elisio
 
 ```bash
 drift FILE_A FILE_B [CONTEXT_FILE...] [-- [EXTRA_PROMPT...]]
+drift (reads from stdin)
 ```
 
 * **`FILE_A`**: The original source or reference artifact.
 * **`FILE_B`**: The candidate (typically LLM-generated) version to be evaluated.
 * **`CONTEXT_FILE...`** (optional; zero or more): Ground-truth items — specifications, requirements documents, expected test output, API schemas, or any other constraints against which `FILE_B` must be judged. All context files are ingested via `lx` alongside `FILE_A` and `FILE_B`.
 * **`-- [EXTRA_PROMPT...]`**: Optional additional instruction text forwarded to `ask`, prepended to the built-in drift-detection prompt.
+* **`-h`, `--help`**: Print the usage message to stderr and exit 0.
 
-If no positional file arguments are supplied, `drift` reads a single stream from `stdin` (e.g., a multi-section bundle produced by a prior `lx` call) and passes it through `ask` with the drift prompt.
+If no positional file arguments are supplied, `drift` reads a single stream from `stdin` (e.g., a multi-section bundle produced by a prior `lx` call) and passes it through `ask` with the drift prompt. Supplying exactly **one** file is an error: `drift` requires at least two positional files (source + candidate) or no positional files at all.
 
 ## Description
 
-`drift` sources `env.sh`, `logging.sh`, and `functions.sh` and then builds a conversation with `ask`.
-
-If at least two positional arguments are provided, it first performs an equality check using `cmp` between `FILE_A` and `FILE_B`; if they are identical, it reports this fact via `log_info` and exits without triggering a full drift analysis. If they differ, it ingests all files (source, candidate, and context) via `lx` and runs the comparison.
+If at least two positional arguments are provided, every listed file is first checked for existence (a missing file aborts with an error and exit 1); then an equality check using `cmp` is performed between `FILE_A` and `FILE_B`; if they are identical, it reports this fact via `log_info` and exits without triggering a full drift analysis. If they differ, it ingests all files (source, candidate, and context) via `lx` and runs the comparison.
 
 When positional files are present, the pipeline is:
 
 ```bash
-lx "$FILE_A" "$FILE_B" "$CONTEXT_FILES..." | ask "$EXTRA_PROMPT $PROMPT"
+lx "${FILES[@]}" | ask "$EXTRA_PROMPT $PROMPT"
 ```
 
-When no files are given (piped input), the pipeline is:
-
-```bash
-ask "$EXTRA_PROMPT $PROMPT"
-```
-
-### Built-in Prompt
-
-The fixed system prompt used for every drift comparison is:
-
-> You are evaluating whether a candidate artifact (the second file) has drifted from its original source (the first file) **and** from the ground-truth constraints provided in the remaining context items.
->
-> 0) If any input is JSON, empty, binary data, or a non-text format, report that fact and stop immediately.
-> 1) **Dreck check:** Detect any 'LLM dreck' in the candidate (unnecessary conversational intro/outro, boilerplate, or filler).
-> 2) **Elision check:** Verify that no critical content from the original source was omitted, summarized away, or truncated in the candidate.
-> 3) **Constraint drift:** For each ground-truth context item, identify specific places where the candidate violates, contradicts, or fails to satisfy a stated requirement, expected value, or constraint. Cite the constraint source (filename) and the offending passage.
-> 4) **Factual/code drift:** If the context includes expected test output, API contracts, or reference values, check the candidate for concrete mismatches (wrong identifiers, incorrect logic, missing edge-case handling).
-> 5) **Verdict:** Conclude with a summary table: `DRIFTED` / `ACCEPTABLE` / `NEEDS_REVISION`, listing each violation with severity (critical / minor / informational).
-
-`EXTRA_PROMPT` (words after `--`) is prepended to the base prompt as a user extension, allowing the caller to focus the analysis (e.g., "Focus on the authentication flow" or "Ignore formatting differences").
+`EXTRA_PROMPT` is only prepended when it is non-empty; otherwise `ask` receives the base prompt alone.
 
 ## Input Modes
 
@@ -56,8 +37,10 @@ The fixed system prompt used for every drift comparison is:
 |-----------|-----------|
 | `drift FILE_A FILE_B CONTEXT1 [CONTEXT2 ...]` | Ingests all files with `lx`; evaluates candidate against source and constraints. |
 | `drift FILE_A FILE_B CONTEXT1 ... -- EXTRA...` | Same as above, with additional prompt words forwarded to `ask`. |
+| `drift FILE_A` | Error: expected at least 2 files; usage is printed and the command exits 1. |
 | `drift` with piped input | Treats the incoming stream (e.g., a pre-built `lx` bundle or a multi-section document) as the full context set and passes it through `ask` with the drift prompt. |
 | `drift -- EXTRA...` with piped input | Same as above with an extra user prompt extension. |
+| `drift` with stdin as a TTY | Error: no positional arguments and no piped input; usage is printed and the command exits 1. |
 
 ## Relationship to `dreck`
 
@@ -100,7 +83,7 @@ $ lx original.md rewrite.md test-expected.txt spec.md | drift -- "Emphasize the 
 **Comparing a git diff against a feature spec**
 
 ```bash
-$ gx HEAD feature-branch main.py | drift spec.md -- "Only flag deviations from the API contract"
+$ gx feature-branch main.py | drift main.py -- "Only flag deviations from the API contract"
 ```
 
 **Quick sanity: two files only (degenerates to dreck-like behaviour)**
@@ -115,7 +98,7 @@ $ drift original.md rewritten.md
 | Code | Meaning |
 | :--- | :--- |
 | **0** | Comparison completed (regardless of verdict), or files are identical. |
-| **1** | Usage error, missing files, or pipeline failure. |
+| **1** | Usage error, missing files, fewer than two positional files, no piped input, or pipeline failure. |
 
 ## Notes
 
