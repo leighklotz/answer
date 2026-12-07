@@ -10,7 +10,7 @@ help-commit [--help] | [--quiet] [--dry-run | -n] [git diff options] [--] [ask o
 
 The command performs a high-precision workflow:
 1.  **Environment Check:** Verifies that you are inside a Git repository; exits if not.
-2.  **Context Synthesis:** Gathers comprehensive project state—including the current PWD, repository root, branch, and detailed diffs of staged/unstaged changes using the `bx` wrapper to ensure structured Markdown context is provided to the LLM.
+2.  **Context Synthesis:** Gathers comprehensive project state—including the current PWD, repository root, branch, and detailed diffs of staged/unstaged changes using the `bx` wrapper to ensure structured Markdown context is provided to the LLM. The collected diffs are `git diff --stat --no-merges`, `git diff --numstat`, the unstaged `git diff`, and `git diff --cached`.
 3.  **Inference:** Passes this synthesized payload through a specialized prompt to an LLM via the `ask` engine.
 4.  **Safety-Gated Execution:** Parses the response for generated git commands, extracts them using `unfence`, and presents the proposed command(s) in an interactive safety gate (via a pager/confirmation prompt). The user must confirm (`y`) before the commands are executed in the shell. In `--dry-run` mode, the raw output is displayed without extraction or execution.
 
@@ -67,3 +67,4 @@ $ help-commit --quiet
 | :--- | :--- |
 | **0** | Success (commands generated and executed, or no changes detected). |
 | **1** | Failure (not in a Git repository, an error occurred during execution, or arguments were invalid). |
+| **2** | Reported internally when no changes are detected; a warning (`No changes detected.`) is logged and the command exits with status **0**. |
