@@ -10,6 +10,16 @@
 
 The arguments specify which modules are available to the LLM and what restrictions apply. These arguments are passed as `--tools` flags to the underlying engine (`toolex.py`). You can mix multiple modules with different levels of permission (e.g., `file:read=*.txt git:all bash:run=*`).
 
+## Options
+
+Arguments beginning with `-` are treated as engine options and forwarded verbatim to `toolex` (for example `--log-level DEBUG` or `--workspace-dir DIR`); every other argument is treated as a module or capability spec and wrapped as `--tools <spec>`. At least one module spec is required.
+
+| Flag | Description |
+|------|-------------|
+| `-h`, `--help`, `help` | Print usage to `stderr` and exit 2. Recognized only as a whole argument, and only before any `--`. |
+| `--` | End of options. Every argument after it is treated as a module, even if it starts with `-`. |
+| `--log-level V` / `--log-level=V` | Set the engine log level; forwarded to `toolex`. |
+
 ## Description
 
 When using models that support **Function Calling**, an LLM may return a request to execute a specific function rather than returning plain text. 
@@ -45,9 +55,17 @@ Note that you may need to use quoting on the module argument if it contains bsah
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `TOOLEX_SH` | `$HOME/wip/toolex/toolex.sh` | Path to the `toolex.sh` execution engine. |
-| `TOOLS_FLAGS` | _(empty)_ | Additional flags passed to `toolex.sh`. |
+| `TOOLS_FLAGS` | `--drop-tool-reasoning` | Additional flags passed to `toolex.sh`. Split on whitespace and forwarded as separate arguments. |
 | `TRACE` | _(empty)_ | When set and `stdout` is a TTY, raw tool output is teed to `stderr` for debugging. |
 | `DEBUG` | _(empty)_ | When set, the default log level for the underlying `toolex` call is raised to `DEBUG` (unless `--log-level` is explicitly provided). |
+
+## Exit Codes
+
+| Code | Meaning |
+| :--- | :--- |
+| **0** | Success. |
+| **1** | Runtime failure: `TOOLEX_SH` is not an executable file, or is not found on `PATH`. |
+| **2** | Usage error: no arguments, help requested, no module specified, or `stdin` is a TTY. |
 
 ## Visual Feedback (`stderr`)
 
