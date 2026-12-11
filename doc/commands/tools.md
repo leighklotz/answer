@@ -5,20 +5,20 @@
 ## Synopsis
 
 ```bash
-<conversation-json> | tools [options] <module>[:<capability[=pattern]]] [<module>...]
+<conversation-json> | tools [options] <module>[:<capability>[=<pattern>]] [<module>...]
 ```
 
-The arguments specify which modules are available to the LLM and what restrictions apply. These arguments are passed as `--tools` flags to the underlying engine (`toolex.py`). You can mix multiple modules with different levels of permission (e.g., `file:read=*.txt git:all bash:run=*`).
+The arguments specify which modules are available to the LLM and what restrictions apply. These arguments are passed as `--tools` flags to the underlying engine (`toolex.sh`). You can mix multiple modules with different levels of permission (e.g., `file:read=*.txt git:all bash:run=*`).
 
 ## Options
 
-Arguments beginning with `-` are treated as engine options and forwarded verbatim to `toolex` (for example `--log-level DEBUG` or `--workspace-dir DIR`); every other argument is treated as a module or capability spec and wrapped as `--tools <spec>`. At least one module spec is required.
+Arguments beginning with `-` are treated as engine options and forwarded verbatim to `toolex` (for example `--log-level DEBUG` or `--workspace-dir DIR`); every other argument is treated as a module or capability spec and wrapped as `--tools <spec>`. At least one module spec is required. A `-` option consumes the following argument as its value when that argument does not start with `-`, so `--workspace-dir DIR` stays with the engine instead of being read as a module spec; the known trade-off is that a boolean engine flag placed immediately before a module spec will consume the spec instead (separate them with `--`, or interpose another option that takes a value).
 
 | Flag | Description |
 |------|-------------|
 | `-h`, `--help`, `help` | Print usage to `stderr` and exit 2. Recognized only as a whole argument, and only before any `--`. |
 | `--` | End of options. Every argument after it is treated as a module, even if it starts with `-`. |
-| `--log-level V` / `--log-level=V` | Set the engine log level; forwarded to `toolex`. |
+| `--log-level V` / `--log-level=V` | Set the engine log level; forwarded to `toolex`. The space-separated form requires a value — a bare `--log-level` is a usage error (exit 2). If neither form is given and `DEBUG` is set, the engine is invoked with `--log-level DEBUG`. |
 
 ## Description
 
@@ -41,7 +41,7 @@ To maximize security, you can restrict tools not just by *module*, but also by s
 | `mod:cap=pat` | **Resource Restriction** | `'file:read=*.py'` | The LLM can only use `file:read` on files ending in `.py`. Accessing `README.md` will fail. |
 | `mod:cap=p1,p2` | **Multiple Patterns** | `'file:read=docs/*.md,log/*.txt'` | Allows reading any markdown file in `/docs/` or text files in `/logs/`. |
 
-Note that you may need to use quoting on the module argument if it contains bsah wildcard characters.
+Note that you may need to use quoting on the module argument if it contains bash wildcard characters.
 
 ## Input & Output
 
@@ -54,24 +54,27 @@ Note that you may need to use quoting on the module argument if it contains bsah
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TOOLEX_SH` | `$HOME/wip/toolex/toolex.sh` | Path to the `toolex.sh` execution engine. |
-| `TOOLS_FLAGS` | `--drop-tool-reasoning` | Additional flags passed to `toolex.sh`. Split on whitespace and forwarded as separate arguments. |
-| `TRACE` | _(empty)_ | When set and `stdout` is a TTY, raw tool output is teed to `stderr` for debugging. |
-| `DEBUG` | _(empty)_ | When set, the default log level for the underlying `toolex` call is raised to `DEBUG` (unless `--log-level` is explicitly provided). |
+| `TOOLEX_SH` | `$HOME/wip/toolex/toolex.sh`, then `toolex.sh` on `PATH` | Path to the `toolex.sh` execution engine. If set, it must be an executable file (exit 1 otherwise). If unset, the default path is tried first, then `toolex.sh` is looked up on `PATH`. |
+| `TOOLS_FLAGS` | `--drop-tool-reasoning` | Additional flags passed to `toolex.sh`. Split on whitespace and forwarded as separate arguments. An explicitly empty value (`TOOLS_FLAGS=''`) forwards no extra flags. |
+| `TRACE` | _(empty)_ | When set and `stdout` is a TTY: a `Calling: <command>` trace line is logged showing the engine invocation exactly as assembled, and both the incoming conversation JSON (`stdin`) and the raw engine output (`stdout`) are teed to `stderr`. |
+| `DEBUG` | _(empty)_ | When set, the engine is invoked with `--log-level DEBUG` unless `--log-level` was given explicitly. |
 
 ## Exit Codes
 
 | Code | Meaning |
 | :--- | :--- |
 | **0** | Success. |
-| **1** | Runtime failure: `TOOLEX_SH` is not an executable file, or is not found on `PATH`. |
-| **2** | Usage error: no arguments, help requested, no module specified, or `stdin` is a TTY. |
+| **1** | Runtime failure: `TOOLEX_SH` is set but is not an executable file, or the engine is not found on the default path or `PATH`. |
+| **2** | Usage error: no arguments, help requested, no module specified, `--log-level` without a value, or `stdin` is a TTY. |
+
+A non-zero exit status from the engine or from the `answer` stage is propagated unchanged, so the observed code may differ from the ones listed above.
 
 ## Visual Feedback (`stderr`)
 
 When running in an interactive terminal:
 * 🤖 **Confirmation Prompt:** Indicates an execution request requiring user permission (if configured).
 * ✨ / 🎯 / 🧠 : Status icons indicating inference progress, cache hits, or reasoning content.
+* 📜 **`TRACE`:** with the `TRACE` environment variable set, a `Calling: <command>` trace line is logged, and both the incoming conversation JSON and the engine's raw JSON output are echoed to `stderr`. The `answer` stage still receives the engine output on its own stdin, so the rendered reply is unaffected.
 
 ## Examples
 
@@ -102,3 +105,13 @@ $ ask "Read config.json and comment on it." | tools 'file:read=config.json' > co
 $ cat comments.json | answer 
 # [Plain text summary from the LLM]
 ```
+
+### 5. Debugging with `TRACE`
+With `stdout` on a TTY, `TRACE` shows the exact engine invocation plus the JSON flowing in and out:
+```bash
+$ ask "Summarize README.md" | TRACE=1 tools 'file:read=*.md'
+# stderr: Calling: /home/you/wip/toolex/toolex.sh --tools file:read=*.md --drop-tool-reasoning
+# stderr: {"messages":[ ... incoming conversation ... ]}
+# stderr: {"messages":[ ... conversation with tool results appended ... ]}
+```
+The `Calling:` line mirrors the assembled command: `TOOLEX_SH`, forwarded options (including `--log-level DEBUG` when `DEBUG` is set), the `--tools` specs, and `TOOLS_FLAGS`.
