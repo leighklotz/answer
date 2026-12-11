@@ -1,150 +1,117 @@
 #!/usr/bin/env bash
-
-# tools-2.sh - pipeline-compatible wrapper around toolex
-# Usage: ask "prompt" | tools [options] <module> [<module...>] | answer
+# tools - pipeline-compatible wrapper around toolex
+# Usage: ask "prompt" | tools [options] <module> [<module>...] | answer
 
 SCRIPT_DIR="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
 source "${SCRIPT_DIR}/env.sh"
 source "${SCRIPT_DIR}/logging.sh"
 source "${SCRIPT_DIR}/functions.sh"
 
-# Configuration defaults
 : "${TOOLEX_SH:=$HOME/wip/toolex/toolex.sh}"
 : "${TOOLS_FLAGS:=--drop-tool-reasoning}"
-DEFAULT_LOGLEVEL="INFO" # Fallback if not specified via command line
+DEFAULT_LOGLEVEL="${DEFAULT_LOGLEVEL:-INFO}"
 
 usage() {
-    echo "Usage:"
-    echo "  tools [options] <module> [<module...>]"
+    echo "Usage: tools [options] <module> [<module>...]"
     echo
-    echo "Options:"
-    echo "  Any option not starting a module spec is forwarded verbatim to"
-    echo "  toolex (e.g. --log-level DEBUG, --workspace-dir DIR)."
-    echo "  --                    End of options; every argument after it is a module."
-    echo "  -h, --help, help      Show this help."
-    echo
-    echo "At least one module or capability spec is required."
+    echo "Options passed through to toolex: anything not starting a module,"
+    echo "e.g. --log-level DEBUG, --workspace-dir DIR."
+    echo "  --              end of options; everything after is a module"
+    echo "  -h, --help      show this help"
     echo
     echo "Examples:"
-    echo "  tools git bash                           # Enable modules 'git' and 'bash'"
-    echo "  tools --log-level DEBUG file:read=*.py   # Set log level AND restrict files"
-    echo "  tools -- -h                             # Treat '-h' as a module name"
+    echo "  tools git bash                          # modules 'git' and 'bash'"
+    echo "  tools --log-level DEBUG file:read=*.py # flag + capability spec"
+    echo "  tools -- -h                            # '-h' as a module name"
     echo
-    echo "Exit codes: 0 success, 2 usage error, 1 runtime failure."
+    echo "Exit codes: 0 ok, 2 usage error, 1 runtime failure."
 }
 
-# Help detection: exact per-argument matching only, and only before any '--'
-# separator. A substring test on "$*" would false-match any module name
-# containing "-h", and a bare '--help' after '--' is a module, not an option.
-if [ $# -eq 0 ]; then
+if [[ $# -eq 0 ]]; then
     usage >&2
     exit 2
 fi
 
+# Help is only recognised before '--'; after it, even '-h' is a module name.
 for arg in "$@"; do
     [[ "$arg" == "--" ]] && break
-    case "$arg" in
-        -h|--help|help)
-            usage >&2
-            exit 2
-            ;;
-    esac
+    [[ "$arg" =~ ^(-h|--help|help)$ ]] && { usage >&2; exit 2; }
 done
 
-if [ -t 0 ]; then
-    log_and_exit 2 "expected JSON conversation array on stdin"
-fi
+[[ -t 0 ]] && log_and_exit 2 "expected JSON conversation array on stdin"
 
-EXTRA_FLAGS=()
-TOOLS_ARGS=()
-# If a bare "--" is passed, stop option parsing: everything after it is a module.
-STOP_PARSING=0
+# ---- Parse arguments -------------------------------------------------------
+ENGINE_FLAGS=()   # options forwarded verbatim to toolex
+MODULES=()        # module/capability specs (wrapped in --tools later)
+user_set_loglevel=0
+only_modules=0    # set once a bare '--' is seen
 
-# Parse arguments: distinguish between flags (starting with '-') and tool specs
 while [[ $# -gt 0 ]]; do
-    if [[ $STOP_PARSING -eq 1 || "$1" != -* ]]; then
-        # It's a module or capability spec; wrap it in --tools
-        TOOLS_ARGS+=(--tools "$1")
-        shift
+    if (( only_modules )) || [[ "$1" != -* ]]; then
+        MODULES+=("$1")
     elif [[ "$1" == "--" ]]; then
-        # End of options; treat all remaining args as modules
-        STOP_PARSING=1
-        shift
+        only_modules=1
     else
-        # It's an option/flag (e.g., --log-level or --workspace-dir)
-        EXTRA_FLAGS+=("$1")
-        shift
-        # If the next argument exists and doesn't start with '-',
-        # it is a value for this flag (like 'DEBUG')
-        if [[ $# -gt 0 && "$1" != -* ]]; then
-            EXTRA_FLAGS+=("$1")
+        ENGINE_FLAGS+=("$1")
+        [[ "$1" =~ ^--log-level(=.*)?$ ]] && user_set_loglevel=1
+        # Consume an optional value: '--log-level DEBUG'. Heuristic kept from
+        # the original: a value is any next argument not starting with '-'.
+        if [[ $# -gt 1 && "$2" != -* ]]; then
+            ENGINE_FLAGS+=("$2")
             shift
         fi
     fi
+    shift
 done
 
-if [ ${#TOOLS_ARGS[@]} -eq 0 ]; then
+if [[ ${#MODULES[@]} -eq 0 ]]; then
     echo "tools: no module specified" >&2
     usage >&2
     exit 2
 fi
 
-# Set the log level for Python:
-# If the user supplied --log-level (in either "--log-level V" or
-# "--log-level=V" form), pass theirs through untouched. Otherwise pick a
-# default. Match element-by-element: a substring test over the flattened
-# array would also fire on a flag *value* that happens to contain the string.
-#
-# USER_LOGLEVEL records whether an explicit --log-level was seen; the engine
-# must receive exactly one log level, so the default is only appended when the
-# user did not supply one.
-USER_LOGLEVEL=0
-for flag in "${EXTRA_FLAGS[@]}"; do
-    case "$flag" in
-        --log-level|--log-level=*)
-            USER_LOGLEVEL=1
-            break
-            ;;
-        *) ;;
-    esac
-done
-
-LOGLEVEL=()
-if [ "$USER_LOGLEVEL" -eq 0 ]; then
-    if [ -n "$DEBUG" ]; then
-        LOGLEVEL=(--log-level=DEBUG)
+# ---- Build the engine invocation ------------------------------------------
+# The engine must get exactly one log level: only add the default if the
+# user didn't pass --log-level themselves.
+LOG_FLAGS=()
+if (( ! user_set_loglevel )); then
+    if [[ -n "${DEBUG:-}" ]]; then
+        LOG_FLAGS=(--log-level=DEBUG)
     else
-        LOGLEVEL=(--log-level="${DEFAULT_LOGLEVEL}")
+        LOG_FLAGS=(--log-level="$DEFAULT_LOGLEVEL")
     fi
 fi
 
-# TOOLS_FLAGS is a user-overridable list of global engine flags; split it into
-# an array once so word splitting is explicit and the arguments stay quoted at
-# the call site.
-TOOLS_FLAGS_ARRAY=()
-read -r -a TOOLS_FLAGS_ARRAY <<< "${TOOLS_FLAGS}"
+# User-overridable global flags, split into an array once so quoting is safe.
+read -r -a GLOBAL_FLAGS <<< "$TOOLS_FLAGS"
 
-# Fail with an actionable message rather than a bare exec error.
 if [[ "$TOOLEX_SH" == */* ]]; then
-    [[ -x "$TOOLEX_SH" ]] || log_and_exit 1 "TOOLEX_SH is not an executable file: ${TOOLEX_SH}"
+    [[ -x "$TOOLEX_SH" ]] || log_and_exit 1 "TOOLEX_SH is not executable: $TOOLEX_SH"
 else
-    command -v "$TOOLEX_SH" >/dev/null 2>&1 || log_and_exit 1 "TOOLEX_SH not found on PATH: ${TOOLEX_SH}"
+    command -v "$TOOLEX_SH" >/dev/null 2>&1 || log_and_exit 1 "TOOLEX_SH not found on PATH: $TOOLEX_SH"
 fi
 
-# Prepare the final call array (Flags + Tool Specs)
-FINAL_ARGS=("${EXTRA_FLAGS[@]}" "${TOOLS_ARGS[@]}")
+run_toolex() {
+    local module
+    local -a tool_args=()
+    for module in "${MODULES[@]}"; do
+        tool_args+=(--tools "$module")
+    done
+    "${TOOLEX_SH}" "${GLOBAL_FLAGS[@]}" "${ENGINE_FLAGS[@]}" \
+        "${tool_args[@]}" "${LOG_FLAGS[@]}"
+}
 
-if [ -t 1 ]; then
-    log_trace "Calling ${TOOLEX_SH} ${TOOLS_FLAGS[*]} ${FINAL_ARGS[*]} with log level: ${LOGLEVEL[*]}"
-    # Note: We pipe to answer ONLY if in a TTY-like environment; in a pipeline
-    # -t 1 is false and the engine's own output is forwarded unchanged.
-    if [ -n "$TRACE" ]; then
-        tee /dev/stderr | "${TOOLEX_SH}" "${TOOLS_FLAGS_ARRAY[@]}" "${FINAL_ARGS[@]}" "${LOGLEVEL[@]}" | "${SCRIPT_DIR}/answer"
+if [[ -t 1 ]]; then
+    # Interactive: pipe output through `answer`. TRACE also echoes the
+    # incoming conversation JSON to stderr via tee.
+    if [[ -n "${TRACE:-}" ]]; then
+        log_trace "Calling ${TOOLEX_SH} ${GLOBAL_FLAGS[*]} ${ENGINE_FLAGS[*]} ${LOG_FLAGS[*]}"
+        tee /dev/stderr | run_toolex | "${SCRIPT_DIR}/answer"
     else
-        "${TOOLEX_SH}" "${TOOLS_FLAGS_ARRAY[@]}" "${FINAL_ARGS[@]}" "${LOGLEVEL[@]}" | "${SCRIPT_DIR}/answer"
+        run_toolex | "${SCRIPT_DIR}/answer"
     fi
 else
-    # If stdin is a pipe, we just run the engine; the 'answer' stage downstream
-    # handles the rendering in these chains.
-    "${TOOLEX_SH}" "${TOOLS_FLAGS_ARRAY[@]}" "${FINAL_ARGS[@]}" "${LOGLEVEL[@]}"
+    # Pipelined: emit engine output unchanged; the downstream 'answer' stage
+    # in the chain handles rendering.
+    run_toolex
 fi
