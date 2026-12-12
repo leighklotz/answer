@@ -6,7 +6,7 @@ It is not a static parser; rather, it uses LLM reasoning to interpret implementa
 
 ## Usage
 
-Run the script from the project root:
+Run the script from anywhere; it changes to the project root (`bin/..`) before building its context bundle, so all relative paths it uses resolve from the project root:
 
 ```bash
 # Generate or update documentation for all default commands
@@ -36,7 +36,7 @@ The script builds a context bundle based on whether it is creating a new documen
 * **Update Mode:** If `doc/commands/${cmd}.md` **already exists**, the script uses an "Update Prompt." This instructs the LLM to perform minimal, non-editorial changes focused strictly on aligning the docs with implementation updates in the source code.
 
 **The Context Bundle includes:**
-* Any files specified via the `$MAKEDOC_PREREADING` environment variable.
+* Any files specified via the `$MAKEDOC_PREREADING` environment variable (default: `../HALLUX.md`).
 * The identified command's source file.
 * **Global Project Context:** `README.md`, `tests/story-test.sh`, all existing documents in `doc/commands/*.md`, `bin/logging.sh`, `bin/commands/hx-bootstrap.sh`, `bin/commands/hx.sh`, and `bin/functions.sh`.
 
@@ -50,14 +50,15 @@ This ensures the output is raw Markdown, stripped of any conversational LLM "wra
 ### 4. Output and Verification
 * **New Files:** Saved directly to `doc/commands/${cmd}.md`.
 * **Updates:** Written to a temporary file: `doc/commands/${cmd}.md.new`. This allows for manual review before overwriting the original. Remove or rename the `.new` file to replace the published doc after verification.
-* **Idempotency:** If no substantive changes are detected during an update, the script outputs `=` and leaves existing files untouched.
-* **Diffing:** If `diffstat` is installed on your system, the script prints a summary of changes between old and new versions to `stdout`.
+* **Existing `.new` file:** If `doc/commands/${cmd}.md.new` already exists, the pipeline is **not** re-run for that command; the existing `.new` file is used as the destination for the comparison step.
+* **Idempotency:** If the LLM replies with the literal line `NO CHANGES`, or if the generated file is byte-identical to the published document, the script outputs `=`. In the `NO CHANGES` case the published document is copied over the `.new` file so the two agree.
+* **Diffing:** If `diffstat` is installed on your system, the script prints a summary of changes between old and new versions to `stdout`. Otherwise it prints a `? <doc> <dest> ?` marker for that command.
 
 ## Environment Variables
 
 | Variable | Description |
 |----------|-------------|
-| `MAKEDOC_PREREADING` | (Optional) A space-separated list of additional files to be prepended to the context bundle for every command. |
+| `MAKEDOC_PREREADING` | (Optional) A space-separated list of additional files to be prepended to the context bundle for every command. Defaults to `../HALLUX.md`. |
 
 ## Requirements & Environment
 The following must be present in your shell environment:
@@ -70,8 +71,10 @@ The following must be present in your shell environment:
 ```bash
 $ makedoc
 CMDS=answer ask bx decide dreck drift gx help-commit help hx lx makedoc systype tools unfence unfile
-MAKEDOC_PREREADING=
-cmd=answer->.../bin/answer.sh
+MAKEDOC_PREREADING=../HALLUX.md
+cmd             bin                             new doc                         Δ
+answer          answer.sh                       doc/commands/answer.md.new      ...
+makedoc         makedoc.sh                      doc/commands/makedoc.md.new     ...
 ...
 ```
 

@@ -23,9 +23,11 @@ unfile <filename>
 # bin/unfile.sh        →   bin/unfile.sh
 ```
 
-Once the heading is found, the **next** fenced code block (``` … ```) is captured and its inner lines are printed. The fence delimiter and info-string are discarded.
+Trailing spaces on the heading are trimmed. Headings occurring inside a fenced block are ignored.
 
-Only the **first** match is emitted; scanning stops after extraction.
+Once the heading is found, the **next** fenced code block (``` … ```) is captured and its inner lines are printed. The fence delimiter and info-string are discarded. Any line beginning with ``` toggles the fence, so the four-backtick blocks emitted by `lx` are handled as well.
+
+Scanning continues to the end of the archive: every matching heading emits the block that follows it, and a later non-matching heading clears the pending match. A filename that appears more than once therefore yields one block per occurrence.
 
 ## Examples
 
