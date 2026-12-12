@@ -2,17 +2,19 @@
 
 **`tools`** is a pipeline wrapper used to resolve native LLM tool calls (function calling). It transforms an LLM's request to execute a function into actual command execution, appending the results back into the conversation history as `tool` role messages so the model can continue its reasoning in subsequent turns.
 
+`tools` is a thin shell wrapper: it parses its arguments and delegates all tool-call work to the external `toolex` engine (`$TOOLEX_SH`).
+
 ## Synopsis
 
 ```bash
 <conversation-json> | tools [options] <module>[:<capability>[=<pattern>]] [<module>...]
 ```
 
-The arguments specify which modules are available to the LLM and what restrictions apply. These arguments are passed as `--tools` flags to the underlying engine (`toolex.sh`). You can mix multiple modules with different levels of permission (e.g., `file:read=*.txt git:all bash:run=*`).
+The non-flag arguments specify which modules are available to the LLM and what restrictions apply. Each one is forwarded to the underlying engine as a `--tools <spec>` flag; at least one module spec is required. You can mix multiple modules with different levels of permission (e.g., `file:read=*.txt git:all bash:run=*`).
+
+Arguments beginning with `-` are treated as engine options and forwarded verbatim to `toolex` (for example `--log-level DEBUG` or `--workspace-dir DIR`); every other argument is treated as a module or capability spec and wrapped as `--tools <spec>`. A `-` option consumes the following argument as its value when that argument does not start with `-`, so `--workspace-dir DIR` stays with the engine instead of being read as a module spec; the known trade-off is that a boolean engine flag placed immediately before a module spec will consume the spec instead (separate them with `--`, or interpose another option that takes a value).
 
 ## Options
-
-Arguments beginning with `-` are treated as engine options and forwarded verbatim to `toolex` (for example `--log-level DEBUG` or `--workspace-dir DIR`); every other argument is treated as a module or capability spec and wrapped as `--tools <spec>`. At least one module spec is required. A `-` option consumes the following argument as its value when that argument does not start with `-`, so `--workspace-dir DIR` stays with the engine instead of being read as a module spec; the known trade-off is that a boolean engine flag placed immediately before a module spec will consume the spec instead (separate them with `--`, or interpose another option that takes a value).
 
 | Flag | Description |
 |------|-------------|
@@ -29,6 +31,10 @@ The `tools` command acts as the bridge for these requests within an Answer pipel
 2.  **Identifies:** It scans the latest message in the array for pending `tool_calls`.
 3.  **Executes:** For each call, it uses a specified module to run the requested function on your local system while enforcing **Runtime Path/Resource Restriction**.
 4.  **Updates State:** It appends results back into the conversation as messages with the role of `tool`, preserving context for downstream components.
+
+### Input requirement
+
+`tools` requires piped input. If `stdin` is a TTY, it exits with status 2 (usage error) and the message `stdin is a TTY; expected conversation JSON on stdin`. Invoked with no arguments, no module specified, or with `--help`/`-h`/`help` as a whole argument before any `--`, it prints usage to `stderr` and exits with status 2.
 
 ## Permission & Restriction Syntax
 
@@ -50,12 +56,19 @@ Note that you may need to use quoting on the module argument if it contains bash
 | **Input (`stdin`)** | JSON Conversation Array | Must be formatted as an Answer pipeline history (prefixed with the `PIPELINE_MAGIC_HEADER`). |
 | **Output (`stdout`)** | Updated JSON Conversation Array | The original conversation, augmented with new messages containing tool execution results. When `stdout` is a TTY, it is automatically piped through `answer`. |
 
+## Logging
+
+The wrapper does **not** add a `--log-level` argument on its own:
+
+* If you supply `--log-level V` or `--log-level=V`, it is forwarded to the engine unchanged. A bare `--log-level` with no value is a usage error (exit 2).
+* Otherwise, no `--log-level` is passed — except that when `DEBUG` is set and no `--log-level` was given, the engine is invoked with `--log-level DEBUG`.
+
 ## Environment Variables
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `TOOLEX_SH` | `$HOME/wip/toolex/toolex.sh`, then `toolex.sh` on `PATH` | Path to the `toolex.sh` execution engine. If set, it must be an executable file (exit 1 otherwise). If unset, the default path is tried first, then `toolex.sh` is looked up on `PATH`. |
-| `TOOLS_FLAGS` | `--drop-tool-reasoning` | Additional flags passed to `toolex.sh`. Split on whitespace and forwarded as separate arguments. An explicitly empty value (`TOOLS_FLAGS=''`) forwards no extra flags. |
+| `TOOLS_FLAGS` | `--drop-tool-reasoning` | Additional flags passed to `toolex.sh`, appended after the engine options and `--tools` specs. Split on whitespace and forwarded as separate arguments. An explicitly empty value (`TOOLS_FLAGS=''`) forwards no extra flags. |
 | `TRACE` | _(empty)_ | When set and `stdout` is a TTY: a `Calling: <command>` trace line is logged showing the engine invocation exactly as assembled, and both the incoming conversation JSON (`stdin`) and the raw engine output (`stdout`) are teed to `stderr`. |
 | `DEBUG` | _(empty)_ | When set, the engine is invoked with `--log-level DEBUG` unless `--log-level` was given explicitly. |
 
@@ -73,7 +86,7 @@ A non-zero exit status from the engine or from the `answer` stage is propagated 
 
 When running in an interactive terminal:
 * 🤖 **Confirmation Prompt:** Indicates an execution request requiring user permission (if configured).
-* ✨ / 🎯 / 🧠 : Status icons indicating inference progress, cache hits, or reasoning content.
+* ✨ / 🎯 / 🧠 : Status icons indicating inference progress, cache hits, or reasoning content. These originate from the `answer` stage (which receives the engine output when `stdout` is a TTY) or from the underlying engine, not from the `tools` wrapper itself.
 * 📜 **`TRACE`:** with the `TRACE` environment variable set, a `Calling: <command>` trace line is logged, and both the incoming conversation JSON and the engine's raw JSON output are echoed to `stderr`. The `answer` stage still receives the engine output on its own stdin, so the rendered reply is unaffected.
 
 ## Examples
@@ -98,7 +111,13 @@ Mix a highly restricted module with a broadly permitted one:
 $ ask "Check git log and find all python imports in main.py" | tools bash:run=* git system_info 'file:read=*.py'
 ```
 
-### 4. Pipeline Extraction
+### 4. Options alongside tool specs
+Options are consumed by the engine; a following non-flag word is taken as that option's value:
+```bash
+$ ask "Summarize the python sources" | tools --log-level DEBUG 'file:read=*.py'
+```
+
+### 5. Pipeline Extraction
 As with other `answer` pipeline commands, in a pipeline where stdout is not a terminal, you must pipe the result to `answer` if you want plain text output instead of JSON history:
 ```bash
 $ ask "Read config.json and comment on it." | tools 'file:read=config.json' > comments.json
@@ -106,7 +125,7 @@ $ cat comments.json | answer
 # [Plain text summary from the LLM]
 ```
 
-### 5. Debugging with `TRACE`
+### 6. Debugging with `TRACE`
 With `stdout` on a TTY, `TRACE` shows the exact engine invocation plus the JSON flowing in and out:
 ```bash
 $ ask "Summarize README.md" | TRACE=1 tools 'file:read=*.md'
