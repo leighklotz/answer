@@ -12,25 +12,7 @@ fi
 emit_icon_tooltip "$SCROLL_ICON" ""
 
 jq -r --arg stats_icon "$STATS_ICON" '
-    def round2: (. * 100 | round) / 100;
-    # Draft rounds are derived from predicted_n, not a hardcoded
-    # spec-draft-n-max block size, so this works for any draft model
-    # (e.g. 15 for draft-dflash2, 2 for draft-mtp). Returns "" (rather
-    # than empty) when there is no speculative decoding, since the
-    # result is concatenated into the report string below.
-    def speculative_decoding:
-        .timings as $t
-        | if ($t.draft_n // 0) > 0 then
-            ($t.draft_n_accepted // 0) as $acc
-            | ($t.draft_n) as $gen
-            | (($t.predicted_n // 0) - 1 - $acc) as $rounds
-            | (100 * $acc / $gen | round2) as $pct
-            | (if $rounds > 0 then (1 + ($acc / $rounds) | round2) else null end) as $mean_len
-            | "\n* **Speculative Decoding:** \($acc) / \($gen) accepted (\($pct)%)"
-              + (if $mean_len != null then ", mean len \($mean_len) across \($rounds) rounds" else "" end)
-          else
-            ""
-          end;
+    def two_dec: (. * 100 | round) / 100;
     "***\n### \($stats_icon) Statistics\n" +
     "\n**Model Information**\n" +
     "* **Model ID:** \(.model)\n" +
@@ -66,6 +48,12 @@ jq -r --arg stats_icon "$STATS_ICON" '
         "| :--- | :--- | :--- |\n" +
         "| **Prompt Processing** | \(.timings.prompt_ms // 0) ms | \(.timings.prompt_per_second // 0) tok/s |\n" +
         "| **Generation (Predicted)** | \(.timings.predicted_ms // 0) ms | \(.timings.predicted_per_second // 0) tok/s |" +
-        speculative_decoding
+        (if (.timings.draft_n // 0) > 0 then
+          (.timings.draft_n_accepted // 0) as $acc
+          | .timings.draft_n as $gen
+          | ((.timings.predicted_n // 0) - 1 - $acc) as $steps
+          | "\n* **Drafts:** \($acc)/\($gen) (\((100 * $acc / $gen) | two_dec)%)"
+            + (if $steps > 0 then ", avg \((1 + ($acc / $steps)) | two_dec) across \($steps) rounds" else "" end)
+        else "" end)
     else "" end)
 '
