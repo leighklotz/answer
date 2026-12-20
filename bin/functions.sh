@@ -423,8 +423,9 @@ function _infer () {
       log_and_exit 1 "unable to resolve model name: set HX_MODEL or check VIA_API_CHAT_BASE/loaded models"
   fi
 
-  # Streaming mode is resolved once and reused for both the request and the
-  # cache key, so the two can never disagree.
+  # Streaming mode is resolved once for transport dispatch only; the cache
+  # key below is seeded from the request file alone, so both modes share
+  # one cache namespace.
   local use_streaming=1
   if _streaming_enabled; then use_streaming=1; else use_streaming=0; fi
   log_debug "streaming=${use_streaming}"
@@ -483,13 +484,14 @@ function _infer () {
   local fingerprint request_hash cache_dir cache_file response_json
 
   fingerprint=$(printf "%s" "$server_model" | tr '/:' '__')
-  # The request file is identical in both modes (stream=true is injected by the
-  # transport), but the *response* is not: a streamed completion carries no
-  # timings and may carry no system_fingerprint.  Seeding the hash with the mode
-  # keeps the two namespaces apart, so a timings-less streamed entry can never be
-  # replayed to a non-streaming caller and vice versa.  Changing the seed
+  # The request file is identical in both modes (stream=true is injected by
+  # the transport), so hash it directly: streaming and non-streaming calls
+  # share a single cache namespace.  First writer wins -- a streamed
+  # completion may cache an entry without timings/system_fingerprint that a
+  # later non-streaming call replays; _infer never reads those fields, and
+  # stats.sh guards their absence.  Dropping the former stream= seed
   # invalidates existing entries once; they refill on the next run.
-  request_hash=$( { printf 'stream=%s\n' "$use_streaming"; cat "$tmp_req"; } | openssl dgst -sha256 | awk '{print $2}' )
+  request_hash=$(openssl dgst -sha256 "$tmp_req" | awk '{print $2}')
 
   cache_dir=$(_find_cache_dir)
   old_cache_dir=$(_find_old_cache_dir)
