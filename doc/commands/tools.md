@@ -20,7 +20,31 @@ Arguments beginning with `-` are treated as engine options and forwarded verbati
 |------|-------------|
 | `-h`, `--help`, `help` | Print usage to `stderr` and exit 2. Recognized only as a whole argument, and only before any `--`. |
 | `--` | End of options. Every argument after it is treated as a module, even if it starts with `-`. |
+| `--cache` | Read and (on a miss) write the result cache. Wrapper-owned: matched as a whole argument and never forwarded to `toolex`. Mutually exclusive with `--no-cache` and `--refresh`. |
+| `--no-cache` | Do not read or write the cache; identical to passing no cache flag. Wrapper-owned and never forwarded to `toolex`. |
+| `--refresh` | Recompute and rewrite the cache entry, deleting any stale entry (also deleted when the engine fails). Wrapper-owned and never forwarded to `toolex`. |
 | `--log-level V` / `--log-level=V` | Set the engine log level; forwarded to `toolex`. The space-separated form requires a value — a bare `--log-level` is a usage error (exit 2). If neither form is given and `DEBUG` is set, the engine is invoked with `--log-level DEBUG`. |
+
+## Caching
+
+`tools` can cache resolved engine results in `$(hx root)/.cache`, keyed by a hash of the invocation parameters and the conversation JSON on `stdin`. Caching is opt-in and never implicit, and is controlled by three mutually-exclusive flags; any two of them together is a usage error (exit 2).
+
+| Mode | Flag | Read | Write | Behavior |
+|------|------|------|-------|----------|
+| `off` | _(none)_ | no | no | Exactly the behavior without a cache flag: the engine runs on every invocation and nothing is stored. |
+| `off` | `--no-cache` | no | no | Explicit escape hatch; identical to passing no cache flag. Exists so pipelines that must not touch the cache are immune to a future default change. |
+| `cache` | `--cache` | yes | yes if miss | Replay a hit (byte-identical output plus the 🎯 cache-hit icon); on a miss, run the engine, validate, store atomically, and propagate its exit code. |
+| `run` | `--refresh` | no | yes | Force recompute: delete any existing entry for the key, run the engine, and store the fresh result on success — or delete on failure, so no stale entries survive. |
+
+**Cache key.** A SHA-256 over the engine invocation — forwarded options, module specs, `TOOLS_FLAGS`, and the resolved `TOOLEX_SH` path — plus the conversation JSON on `stdin` with the `PIPELINE_MAGIC_HEADER` stripped. The header is pipeline plumbing, not semantic content, so `tools` stdin is keyed in the same sense as `ask` stdin.
+
+**Storage.** Entries are stored as `${cache_dir}/toolex:<key>.json`, where the cache directory resolves via `_find_cache_dir` to `$(hx root)/.cache`. The namespaced prefix means `hx cache show`/`hx cache clear` work unchanged. Only validated successes are stored (engine exit code 0 and a JSON array body); failures are never cached.
+
+**`HX_NO_CACHE` precedence.** When `HX_NO_CACHE` is set (exported by `hx cache disable`; it already disables `_find_cache_dir`), it wins over everything: `--cache`/`--refresh` log a warning and degrade to `off` mode. Per-call flags cannot re-enable caching inside a disabled session.
+
+**Idempotency warning.** Replaying a cached result skips the tool's side effects — that's the point of `--cache`, and why it's opt-in and never implicit. Use `--refresh` to make the cache match reality after engine or tool state changes.
+
+In cache mode with `TRACE` set, the wrapper logs the `Calling: <command>` line.
 
 ## Description
 
@@ -78,7 +102,7 @@ The wrapper does **not** add a `--log-level` argument on its own:
 | :--- | :--- |
 | **0** | Success. |
 | **1** | Runtime failure: `TOOLEX_SH` is set but is not an executable file, or the engine is not found on the default path or `PATH`. |
-| **2** | Usage error: no arguments, help requested, no module specified, `--log-level` without a value, or `stdin` is a TTY. |
+| **2** | Usage error: no arguments, help requested, no module specified, `--log-level` without a value, mutually-exclusive cache flags (`--cache`, `--no-cache`, `--refresh`), or `stdin` is a TTY. Cache errors themselves degrade to warnings and never add an exit code. |
 
 A non-zero exit status from the engine or from the `answer` stage is propagated unchanged, so the observed code may differ from the ones listed above.
 
@@ -86,7 +110,7 @@ A non-zero exit status from the engine or from the `answer` stage is propagated 
 
 When running in an interactive terminal:
 * 🤖 **Confirmation Prompt:** Indicates an execution request requiring user permission (if configured).
-* ✨ / 🎯 / 🧠 : Status icons indicating inference progress, cache hits, or reasoning content. These originate from the `answer` stage (which receives the engine output when `stdout` is a TTY) or from the underlying engine, not from the `tools` wrapper itself.
+* ✨ / 🎯 / 🧠 : Status icons indicating inference progress, cache hits, or reasoning content. These originate from the `answer` stage (which receives the engine output when `stdout` is a TTY), from the underlying engine, or — when `--cache` hits — from the `tools` wrapper itself.
 * 📜 **`TRACE`:** with the `TRACE` environment variable set, a `Calling: <command>` trace line is logged, and both the incoming conversation JSON and the engine's raw JSON output are echoed to `stderr`. The `answer` stage still receives the engine output on its own stdin, so the rendered reply is unaffected.
 
 ## Examples
