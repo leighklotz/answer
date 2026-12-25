@@ -197,6 +197,19 @@ if [[ -n ${HX_NO_CACHE:-} && $cache_mode != off ]]; then
     cache_mode=off
 fi
 
+# Validate the engine's JSON conversation body, not its pipeline plumbing.
+# The engine can retain PIPELINE_MAGIC_HEADER on its first line; answer.sh
+# strips that header before _infer validates the array.  The cache validator
+# must do the same, while the stored/replayed bytes remain unchanged.
+_tools_output_is_array() {
+    local file=$1
+    if [[ $(head -n 1 "$file") == "$PIPELINE_MAGIC_HEADER" ]]; then
+        tail -n +2 "$file" | jq -e 'type == "array"' >/dev/null 2>&1
+    else
+        jq -e 'type == "array"' < "$file" >/dev/null 2>&1
+    fi
+}
+
 rc=0
 if [[ $cache_mode == off ]]; then
     if [[ -t 1 ]]; then
@@ -297,10 +310,11 @@ else
         rc=$?
 
         # Validation before store (design-3 §4): only a zero rc and a JSON
-        # array are cached; failures are never cached.
+        # array body are cached; failures are never cached.  Validate after
+        # removing an optional pipeline header, but store the raw bytes.
         if (( rc == 0 )) && [[ -n $key ]] && \
-           jq -e 'type == "array"' < "$tmp_out" >/dev/null 2>&1; then
-            cat "$tmp_out" | _tools_cache_put "$key"
+           _tools_output_is_array "$tmp_out"; then
+            _tools_cache_put "$key" < "$tmp_out"
         fi
 
         if [[ -t 1 ]]; then
