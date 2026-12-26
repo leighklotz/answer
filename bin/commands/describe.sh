@@ -13,6 +13,14 @@ fi
 json="$(cat)"
 [[ -n "$json" ]] || { log_and_exit 1 "No stdin detected. Requires inference response."; }
 
+# Pipeline histories (ask/tools/toolex output) are prefixed with the magic
+# header line; strip it so the JSON body can be parsed.
+MAGIC_HEADER='Content-Type: application/x-llm-history+json'
+if [[ $json == "$MAGIC_HEADER"* ]]; then
+    json=${json#"$MAGIC_HEADER"}
+    json=${json#$'\n'}
+fi
+
 shape="$(jq -r 'type' <<<"$json" 2>/dev/null)" || { log_and_exit 1 "Invalid JSON on stdin."; }
 
 model_id=""
@@ -61,7 +69,13 @@ case "$shape" in
     fi
     ;;
   array)
-    json="$(jq -c '.' <<<"$json")"
+    # Toolex entries are full conversation arrays. hx describe should describe
+    # only the last answer, so keep just the final assistant message instead
+    # of dumping the whole history.
+    json="$(jq -c '
+      [ .[] | select(.role == "assistant") ] as $assistants
+      | if ($assistants | length) > 0 then [ $assistants[-1] ] else [] end
+    ' <<<"$json")"
     ;;
   *)
     log_and_exit 1 "Unexpected top-level type: $shape" ;;
@@ -73,7 +87,7 @@ echo ""
 if [[ "$is_request" == true ]]; then
   echo "### 📥 Request Payload"
 else
-  echo "### 💬 Conversation"
+  echo "### 📬 Conversation"
 fi
 echo ""
 
@@ -150,7 +164,7 @@ if [[ "$is_request" == true ]]; then
   echo "### 🧠 **Assistant Reasoning**"
   echo "  _pending — no inference captured_"
   echo ""
-  echo "### 💭 **Assistant Response**"
+  echo "### 📬 **Assistant Response**"
   echo "  _pending — no inference captured_"
   echo ""
 else
@@ -165,7 +179,7 @@ else
     echo "N/A"
   fi
   echo ""
-  echo "### 💭 **Assistant Response**"
+  echo "### 📬 **Assistant Response**"
   if [[ -n "$last_content" && "$last_content" != "null" ]]; then
     echo "$last_content"
   else

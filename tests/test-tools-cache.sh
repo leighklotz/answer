@@ -24,7 +24,8 @@ cat > "$TOOLEX_SH" <<'EOF'
 #!/usr/bin/env bash
 echo run >> "$TOOLEX_COUNT_FILE"
 [ -n "${STUB_FAIL:-}" ] && exit 7
-echo "[{\"role\":\"user\",\"content\":\"hi\"},{\"role\":\"tool\",\"content\":\"run-$(wc -l < \"$TOOLEX_COUNT_FILE\")\"}]"
+n=$(wc -l < "$TOOLEX_COUNT_FILE")
+echo "[{\"role\":\"user\",\"content\":\"hi\"},{\"role\":\"tool\",\"content\":\"run-$n\"}]"
 EOF
 chmod +x "$TOOLEX_SH"
 export TOOLEX_COUNT_FILE="$WORK/engine-runs"
