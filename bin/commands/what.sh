@@ -9,18 +9,31 @@ if [ -t 0 ]; then
     log_and_exit 1 "No stdin detected. Requires inference response."
 fi
 
-# Capture the input into a variable to allow multiple passes
-input_data=$(cat)
+# Read the pipeline without spooling through /tmp. Command substitution is
+# sufficient here because we only need JSON semantics, not byte-identical
+# replay (that contract belongs to tools.sh's cache).
+input=$(cat)
+if [[ -z "$input" ]]; then
+    log_and_exit 1 "No stdin detected. Requires inference response."
+fi
 
 # Pipeline histories (ask/tools/toolex output) are prefixed with the magic
 # header line; strip it so the JSON body can be parsed.
 MAGIC_HEADER='Content-Type: application/x-llm-history+json'
-if [[ $input_data == "$MAGIC_HEADER"* ]]; then
-    input_data=${input_data#"$MAGIC_HEADER"}
-    input_data=${input_data#$'\n'}
+first_line=${input%%$'\n'*}
+if [[ $first_line == "$MAGIC_HEADER" ]]; then
+    if [[ $input == *$'\n'* ]]; then
+        input=${input#*$'\n'}
+    else
+        input=""
+    fi
+fi
+if [[ -z "$input" ]]; then
+    log_and_exit 1 "Invalid JSON on stdin."
 fi
 
-shape=$(jq -r 'type' <<< "$input_data" 2>/dev/null) || {
+# Validate the body is a JSON array or object before extracting anything.
+shape=$(jq -r 'type' <<<"$input" 2>/dev/null) || {
     log_and_exit 1 "Invalid JSON on stdin."
 }
 
@@ -31,31 +44,37 @@ shape=$(jq -r 'type' <<< "$input_data" 2>/dev/null) || {
 case "$shape" in
     array)
         assistant_text=$(jq -r '
-            [ .[] | select(.role == "assistant") ] as $assistants
-            | if ($assistants | length) > 0 then
-                $assistants[-1].content
-              else
-                empty
-              end
-            | select(. != null)
-        ' <<< "$input_data")
-        ;;
-    object)
-        assistant_text=$(jq -r '
-            if (.choices? // null) and ((.choices | length) > 0) and (.choices[0].message? // null) then
-                .choices[0].message.content
-            elif (.messages? // null) and ((.messages | type) == "array") then
-                [ .messages[] | select(.role == "assistant") ] as $assistants
+            def last_answer:
+                [ .[] | select(.role == "assistant") ] as $assistants
                 | if ($assistants | length) > 0 then
                     $assistants[-1].content
                   else
                     empty
                   end
+                | select(type == "string");
+            last_answer
+        ' <<<"$input")
+        ;;
+    object)
+        assistant_text=$(jq -r '
+            def last_answer:
+                [ .[] | select(.role == "assistant") ] as $assistants
+                | if ($assistants | length) > 0 then
+                    $assistants[-1].content
+                  else
+                    empty
+                  end
+                | select(type == "string");
+            if (.choices? | type == "array") and
+               ((.choices | length) > 0) and
+               (.choices[0].message? // null) then
+                .choices[0].message.content | select(type == "string")
+            elif (.messages? | type == "array") then
+                .messages | last_answer
             else
                 empty
             end
-            | select(. != null)
-        ' <<< "$input_data")
+        ' <<<"$input")
         ;;
     *)
         log_and_exit 1 "Unexpected top-level type: $shape"

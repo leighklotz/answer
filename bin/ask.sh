@@ -75,38 +75,23 @@ if [[ ! -t 0 || "$PLAIN_INPUT" == "1" ]]; then
 
         tail -n +2 "$stdin_tmp" > "$clean_stdin_tmp"
 
-        log_debug "TEE_MODE=$TEE_MODE resolving incoming history"
-        if ! clean_stdin=$(_infer < "$clean_stdin_tmp"); then
-            log_and_exit 2 "Inference failed while resolving prior conversation state."
-        fi
-
-        if ! jq -e '.' <<< "$clean_stdin" >/dev/null 2>&1; then
-            log_and_exit 2 "$0:  infer returned invalid JSON."
+        log_debug "TEE_MODE=$TEE_MODE validating incoming history"
+        # A tools/toolex result is already a conversation array.  Do not run
+        # _infer here: inference can be needed by answer/TEE, but merging a new
+        # prompt must not turn into an API call or discard the history.  Append
+        # the new user message directly to the array.
+        clean_stdin=$(cat "$clean_stdin_tmp")
+        if ! jq -e 'type == "array"' <<< "$clean_stdin" >/dev/null 2>&1; then
+            log_and_exit 2 "$0:  infer returned invalid JSON or a non-array history."
         fi
 
         if [[ -n "$prompt" ]]; then
             new_msg=$(jq -n --arg p "$prompt" '{"role":"user","content":$p}')
 
-            # Merge through spool files + jq -s (the same pattern _infer uses
-            # for its own history append). The old merge passed the entire
-            # resolved history to jq via --argjson, i.e. as one command-line
-            # argument, and hid jq's diagnostics with 2>/dev/null; large or
-            # re-played toolex histories could then leave `messages` empty.
-            # Spooling both sides keeps the merge independent of argument
-            # size and lets jq's own error reach stderr.
-            _mktemp_reg "ask.XXXXXX.json" && history_tmp="$MKTEMP_REG"
-            _mktemp_reg "ask.XXXXXX.json" && new_msg_tmp="$MKTEMP_REG"
-            printf '%s' "$clean_stdin" > "$history_tmp"
-            printf '%s' "$new_msg" > "$new_msg_tmp"
-
-            messages=$(jq -s -c '
-                .[0] as $history
-                | if ($history | type) == "array" then
-                    $history + .[1:]
-                  else
-                    empty
-                  end
-            ' "$history_tmp" "$new_msg_tmp")
+            # Pass the new message as JSON, not through a second input file.
+            # This keeps the merge independent of jq -s multi-file semantics
+            # and works for large or replayed toolex histories.
+            messages=$(jq -c --argjson new_msg "$new_msg" '. + [$new_msg]' <<< "$clean_stdin")
             merge_rc=$?
             if (( merge_rc != 0 )) || [[ -z "$messages" ]]; then
                 log_and_exit 2 "Failed to merge new prompt into conversation history (jq exit $merge_rc): new_msg=$new_msg clean_stdin=$clean_stdin"

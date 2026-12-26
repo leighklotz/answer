@@ -59,8 +59,6 @@ environment:
   DEBUG        default engine log level to DEBUG unless --log-level given
 
 exit codes: 0 success | 1 engine missing/not executable | 2 usage error
-           (includes mutually-exclusive cache flags; cache errors themselves
-           degrade to warnings and never add an exit code)
 EOF
 }
 
@@ -271,9 +269,9 @@ else
     fi
 
     # The hit body and the engine stdout are held in spool files, never in
-    # command substitutions, so the stored bytes, the replayed bytes, and
-    # the emitted bytes are all byte-identical to an uncached run (no
-    # trailing-newline stripping by $( ) or printf '%s').
+    # command substitutions, so no trailing-newline stripping by $( ) or
+    # printf '%s' occurs. Cache entries contain the headerless JSON body;
+    # replay emits the stored bytes.
     tmp_hit=$(mktemp "${TMPDIR:-/tmp}/${PROG}.hit.XXXXXX") || { rc=1; log_warn "could not create a temp file for the cached hit"; }
     tmp_out=$(mktemp "${TMPDIR:-/tmp}/${PROG}.out.XXXXXX") || { rc=1; log_warn "could not create a temp file for the engine output"; }
 
@@ -310,11 +308,16 @@ else
         rc=$?
 
         # Validation before store (design-3 §4): only a zero rc and a JSON
-        # array body are cached; failures are never cached.  Validate after
-        # removing an optional pipeline header, but store the raw bytes.
+        # array body are cached; failures are never cached. Validate after
+        # removing an optional pipeline header, but store the headerless body
+        # so the cache does not begin with pipeline plumbing.
         if (( rc == 0 )) && [[ -n $key ]] && \
            _tools_output_is_array "$tmp_out"; then
-            _tools_cache_put "$key" < "$tmp_out"
+            if [[ $(head -n 1 "$tmp_out") == "$PIPELINE_MAGIC_HEADER" ]]; then
+                tail -n +2 "$tmp_out" | _tools_cache_put "$key"
+            else
+                _tools_cache_put "$key" < "$tmp_out"
+            fi
         fi
 
         if [[ -t 1 ]]; then

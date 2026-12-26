@@ -10,18 +10,32 @@ if [ -t 0 ]; then
     log_and_exit 1 "No stdin detected. Requires inference response."
 fi
 
-json="$(cat)"
-[[ -n "$json" ]] || { log_and_exit 1 "No stdin detected. Requires inference response."; }
+# Read stdin without creating temporary files. The cache/replay byte contract
+# is not needed by this human-readable command.
+input=$(cat)
+if [[ -z "$input" ]]; then
+    log_and_exit 1 "No stdin detected. Requires inference response."
+fi
 
 # Pipeline histories (ask/tools/toolex output) are prefixed with the magic
 # header line; strip it so the JSON body can be parsed.
 MAGIC_HEADER='Content-Type: application/x-llm-history+json'
-if [[ $json == "$MAGIC_HEADER"* ]]; then
-    json=${json#"$MAGIC_HEADER"}
-    json=${json#$'\n'}
+first_line=${input%%$'\n'*}
+if [[ $first_line == "$MAGIC_HEADER" ]]; then
+    if [[ $input == *$'\n'* ]]; then
+        input=${input#*$'\n'}
+    else
+        input=""
+    fi
+fi
+if [[ -z "$input" ]]; then
+    log_and_exit 1 "Invalid JSON on stdin."
 fi
 
-shape="$(jq -r 'type' <<<"$json" 2>/dev/null)" || { log_and_exit 1 "Invalid JSON on stdin."; }
+# Validate the body is a JSON array or object before extracting anything.
+shape=$(jq -r 'type' <<<"$input" 2>/dev/null) || {
+    log_and_exit 1 "Invalid JSON on stdin."
+}
 
 model_id=""
 completion_id=""
@@ -38,26 +52,28 @@ tools_json=""
 
 case "$shape" in
   object)
-    model_id="$(jq -r '.model // empty' <<<"$json")"
-    completion_id="$(jq -r '.id // empty' <<<"$json")"
-    finish_reason="$(jq -r '.choices[0].finish_reason // .finish_reason // empty' <<<"$json")"
-    prompt_tokens="$(jq -r '.usage.prompt_tokens // 0' <<<"$json")"
-    cached_tokens="$(jq -r '.usage.prompt_tokens_details.cached_tokens // 0' <<<"$json")"
-    total_tokens="$(jq -r '.usage.total_tokens // 0' <<<"$json")"
-    prompt_ms="$(jq -r '.timings.prompt_ms // 0' <<<"$json")"
-    prompt_per_second="$(jq -r '.timings.prompt_per_second // 0' <<<"$json")"
-    predicted_ms="$(jq -r '.timings.predicted_ms // 0' <<<"$json")"
-    predicted_per_second="$(jq -r '.timings.predicted_per_second // 0' <<<"$json")"
+    model_id="$(jq -r '.model // empty' <<<"$input")"
+    completion_id="$(jq -r '.id // empty' <<<"$input")"
+    finish_reason="$(jq -r '.choices[0].finish_reason // .finish_reason // empty' <<<"$input")"
+    prompt_tokens="$(jq -r '.usage.prompt_tokens // 0' <<<"$input")"
+    cached_tokens="$(jq -r '.usage.prompt_tokens_details.cached_tokens // 0' <<<"$input")"
+    total_tokens="$(jq -r '.usage.total_tokens // 0' <<<"$input")"
+    prompt_ms="$(jq -r '.timings.prompt_ms // 0' <<<"$input")"
+    prompt_per_second="$(jq -r '.timings.prompt_per_second // 0' <<<"$input")"
+    predicted_ms="$(jq -r '.timings.predicted_ms // 0' <<<"$input")"
+    predicted_per_second="$(jq -r '.timings.predicted_per_second // 0' <<<"$input")"
 
     has_choices="$(jq -r '
-      if (.choices? // null) and ((.choices | length) > 0) and (.choices[0].message? // null)
+      if (.choices? | type == "array") and
+         ((.choices | length) > 0) and
+         (.choices[0].message? // null)
       then "yes" else "no" end
-    ' <<<"$json")"
+    ' <<<"$input")"
 
     if [[ "$has_choices" == "no" ]]; then
       is_request=true
-      tools_json="$(jq -c '.tools // empty' <<<"$json")"
-      json="$(jq -c '.messages // []' <<<"$json")"
+      tools_json="$(jq -c '.tools // empty' <<<"$input")"
+      json="$(jq -c '.messages // []' <<<"$input")"
     else
       json="$(jq -c '
         [ .choices[0].message
@@ -65,7 +81,7 @@ case "$shape" in
               content: (.content // ""),
               reasoning_content: (.reasoning_content // ""),
               tool_calls: (.tool_calls // null) } ]
-      ' <<<"$json")"
+      ' <<<"$input")"
     fi
     ;;
   array)
@@ -75,7 +91,7 @@ case "$shape" in
     json="$(jq -c '
       [ .[] | select(.role == "assistant") ] as $assistants
       | if ($assistants | length) > 0 then [ $assistants[-1] ] else [] end
-    ' <<<"$json")"
+    ' <<<"$input")"
     ;;
   *)
     log_and_exit 1 "Unexpected top-level type: $shape" ;;
@@ -87,7 +103,7 @@ echo ""
 if [[ "$is_request" == true ]]; then
   echo "### 📥 Request Payload"
 else
-  echo "### 📬 Conversation"
+  echo "### 📌 Conversation"
 fi
 echo ""
 
@@ -164,7 +180,7 @@ if [[ "$is_request" == true ]]; then
   echo "### 🧠 **Assistant Reasoning**"
   echo "  _pending — no inference captured_"
   echo ""
-  echo "### 📬 **Assistant Response**"
+  echo "### 📰 **Assistant Response**"
   echo "  _pending — no inference captured_"
   echo ""
 else
@@ -179,7 +195,7 @@ else
     echo "N/A"
   fi
   echo ""
-  echo "### 📬 **Assistant Response**"
+  echo "### 📰 **Assistant Response**"
   if [[ -n "$last_content" && "$last_content" != "null" ]]; then
     echo "$last_content"
   else
