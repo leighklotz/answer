@@ -86,12 +86,33 @@ if [[ ! -t 0 || "$PLAIN_INPUT" == "1" ]]; then
 
         if [[ -n "$prompt" ]]; then
             new_msg=$(jq -n --arg p "$prompt" '{"role":"user","content":$p}')
-            messages=$(jq -n -c --argjson n "$new_msg" --argjson h "$clean_stdin" '$h + [$n]' 2>/dev/null)
-            if [[ -z "$messages" ]]; then
-                log_and_exit 2 "Failed to merge new prompt into conversation history: messsages is empty: new_mesg=$new_msg clean_stdin=$clean_stdin"
+
+            # Merge through spool files + jq -s (the same pattern _infer uses
+            # for its own history append). The old merge passed the entire
+            # resolved history to jq via --argjson, i.e. as one command-line
+            # argument, and hid jq's diagnostics with 2>/dev/null; large or
+            # re-played toolex histories could then leave `messages` empty.
+            # Spooling both sides keeps the merge independent of argument
+            # size and lets jq's own error reach stderr.
+            _mktemp_reg "ask.XXXXXX.json" && history_tmp="$MKTEMP_REG"
+            _mktemp_reg "ask.XXXXXX.json" && new_msg_tmp="$MKTEMP_REG"
+            printf '%s' "$clean_stdin" > "$history_tmp"
+            printf '%s' "$new_msg" > "$new_msg_tmp"
+
+            messages=$(jq -s -c '
+                .[0] as $history
+                | if ($history | type) == "array" then
+                    $history + .[1:]
+                  else
+                    empty
+                  end
+            ' "$history_tmp" "$new_msg_tmp")
+            merge_rc=$?
+            if (( merge_rc != 0 )) || [[ -z "$messages" ]]; then
+                log_and_exit 2 "Failed to merge new prompt into conversation history (jq exit $merge_rc): new_msg=$new_msg clean_stdin=$clean_stdin"
             fi
-            if ! jq -e '.' <<< "$messages" >/dev/null 2>&1; then
-                log_and_exit 2 "Failed to merge new prompt into conversation history: messages is not parseable: $messages"
+            if ! jq -e 'type == "array"' <<< "$messages" >/dev/null 2>&1; then
+                log_and_exit 2 "Failed to merge new prompt into conversation history: messages is not a JSON array: $messages"
             fi
         else
             messages="$clean_stdin"
