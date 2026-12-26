@@ -52,7 +52,7 @@ case "$shape" in
               else
                 empty
               end
-            | select(type == "string");
+            | select(type == "string")
         ' <<<"$input")
         ;;
     object)
