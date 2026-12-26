@@ -1,15 +1,22 @@
-#!/usr/bin/env -S bash -e
+#!/usr/bin/env bash
+set -e
 
-SCRIPT_DIR="$(dirname "$(realpath "${BASH_SOURCE}")")"
-source "${SCRIPT_DIR}/env.sh"
-source "${SCRIPT_DIR}/logging.sh"
-source "${SCRIPT_DIR}/functions.sh"
+SCRIPT_DIR="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
+source "$SCRIPT_DIR/env.sh"
+source "$SCRIPT_DIR/logging.sh"
+source "$SCRIPT_DIR/functions.sh"
 
-printf "%s" "$COMPUTER_ICON" >&2
-printf '# Description of this system:\n'
-printf '```bash\n'
-printf '$ uname -a\n'
-uname -a
 emit_icon_tooltip "$COMPUTER_ICON" "$(uname -sr)..."
-egrep -v '^[A-Z_]+_URL="http' /etc/os-release 
-printf '```\n'
+
+printf '%s\n' '# Description of this system:'
+uname -a
+
+if command -v lscpu >/dev/null 2>&1; then
+    lscpu | grep '^ *Model name:'
+fi
+
+if [[ -r /etc/os-release ]]; then
+    grep '^PRETTY_NAME' /etc/os-release || true
+fi
+
+
