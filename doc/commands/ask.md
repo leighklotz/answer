@@ -41,7 +41,7 @@ The behavior of `ask` changes based on whether it is extending an existing conve
 | Condition | Logic | Resulting Message Format |
 |-----------|-------|--------------------------|
 | **Interactive (Terminal)** | No stdin / No flags | A single message `{"role":"user","content":$prompt}`. If stdout is a TTY the payload is piped to `answer`. |
-| **Piped (JSON History)** | `stdin` begins with `PIPELINE_MAGIC_HEADER` | Header is stripped, the JSON is resolved via `_infer`, and your new prompt is appended as a `user` role. If no prompt is given the resolved history is passed through unchanged. |
+| **Piped (JSON History)** | `stdin` begins with `PIPELINE_MAGIC_HEADER` | Header is stripped and the incoming array is validated. A non-empty prompt is appended as a `user` role; without a prompt, the array is passed through unchanged. No inference is performed at this stage. |
 | **Piped (Raw Text) + Prompt** | `stdin` is raw text and a prompt is provided, `-i` not set | A new JSON array is created with `{"role":"user","content": $prompt + "\n\nCONTEXT:\n" + $stdin}`. |
 | **Piped (Raw Text) + No Prompt** | `stdin` is raw text and no prompt provided | The input itself becomes the first message in a new conversation: `[{"role":"user","content": $stdin}]`. An empty pipe yields a message with empty content. |
 | **Attachment Mode (`-i`)** | `stdin` provided via pipe or TTY | Your prompt is followed by the piped content separated by a blank line: `{"role":"user","content": $prompt + "\n\n" + $stdin}`. |
