@@ -36,10 +36,10 @@ arguments:
 options (wrapper-owned; matched as whole arguments, never forwarded to toolex):
   --cache                  read and (on a miss) write the result cache
   --no-cache               do not read or write the cache
-  --refresh                recompute and rewrite the cache entry, deleting
+  --recache                recompute and rewrite the cache entry, deleting
                            any stale entry (also deleted when the engine
                            fails)
-                           --cache, --no-cache, and --refresh are mutually
+                           --cache, --no-cache, and --recache are mutually
                            exclusive
 
 options (forwarded verbatim to toolex):
@@ -75,7 +75,7 @@ end_of_opts=false
 cache_mode=off
 cache_read=false
 cache_no=false
-cache_refresh=false
+cache_recache=false
 
 while (( $# )); do
     if [[ $end_of_opts == true ]]; then
@@ -92,7 +92,7 @@ while (( $# )); do
         # engine and never trigger the value-consumption heuristic below.
         --cache)        cache_mode=cache; cache_read=true ;;
         --no-cache)     cache_mode=off; cache_no=true ;;
-        --refresh)      cache_mode=run; cache_refresh=true ;;
+        --recache)      cache_mode=run; cache_recache=true ;;
         --log-level)
             (( $# >= 2 )) || die_usage "option --log-level requires a value"
             engine_opts+=("$1" "$2")
@@ -125,12 +125,12 @@ done
 cache_given=0
 [[ $cache_read  == true ]] && cache_given=$((cache_given + 1))
 [[ $cache_no    == true ]] && cache_given=$((cache_given + 1))
-[[ $cache_refresh == true ]] && cache_given=$((cache_given + 1))
+[[ $cache_recache == true ]] && cache_given=$((cache_given + 1))
 if (( cache_given > 1 )); then
     cache_flag_names=()
     [[ $cache_read == true ]] && cache_flag_names+=(--cache)
     [[ $cache_no == true ]] && cache_flag_names+=(--no-cache)
-    [[ $cache_refresh == true ]] && cache_flag_names+=(--refresh)
+    [[ $cache_recache == true ]] && cache_flag_names+=(--recache)
     die_usage "${cache_flag_names[*]} are mutually exclusive"
 fi
 
@@ -187,7 +187,7 @@ run_engine() {
 }
 
 # HX_NO_CACHE (exported by `hx cache disable`; it already disables
-# _find_cache_dir) wins over --cache/--refresh: warn and degrade to off
+# _find_cache_dir) wins over --cache/--recache: warn and degrade to off
 # (design-3 §2). Per-call flags cannot re-enable caching in a disabled
 # session. The degraded run falls through to the off path below.
 if [[ -n ${HX_NO_CACHE:-} && $cache_mode != off ]]; then
@@ -262,9 +262,9 @@ else
         }
     fi
 
-    # --refresh deletes any stale entry up front (design-3 §3); --cache
+    # --recache deletes any stale entry up front (design-3 §3); --cache
     # replays a hit; --no-cache never reaches here.
-    if [[ $cache_refresh == true ]] && [[ -n $key ]]; then
+    if [[ $cache_recache == true ]] && [[ -n $key ]]; then
         _tools_cache_del "$key"
     fi
 

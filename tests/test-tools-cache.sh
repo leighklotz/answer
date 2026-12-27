@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for tools.sh --cache / --no-cache / --refresh (design-3.md §6).
+# Tests for tools.sh --cache / --no-cache / --recache (design-3.md §6).
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -16,7 +16,7 @@ bad()  { fail=$((fail+1)); echo "FAIL: $1"; }
 check(){ if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
 # Engine stub: counts invocations and emits a conversation array whose tool
-# result carries the run number, so a refreshed entry can be told apart from
+# result carries the run number, so a recached entry can be told apart from
 # the entry it replaced.
 export TOOLEX_SH="$WORK/toolex.sh"
 export TOOLS_FLAGS=""
@@ -74,21 +74,21 @@ printf '%s' "$CONVO" | "$TOOLS" --cache bash >/dev/null 2>&1
 check "--cache misses on changed stdin or module spec" \
     "[[ \$(runs) == 3 && \$(entries) == 3 ]]"
 
-# 4. --refresh after a hit: engine reruns, entry replaced with fresh content.
+# 4. --recache after a hit: engine reruns, entry replaced with fresh content.
 clear_cache
 reset_runs
 printf '%s' "$CONVO" | "$TOOLS" --cache git >/dev/null 2>&1
-printf '%s' "$CONVO" | "$TOOLS" --refresh git >/dev/null 2>&1
+printf '%s' "$CONVO" | "$TOOLS" --recache git >/dev/null 2>&1
 entry="$(ls "$cache_dir"/toolex:*.json 2>/dev/null | head -n 1)"
-check "--refresh reruns engine" "[[ \$(runs) == 2 ]]"
-check "--refresh entry replaced with fresh content" \
+check "--recache reruns engine" "[[ \$(runs) == 2 ]]"
+check "--recache entry replaced with fresh content" \
     "[[ -n \"\$entry\" ]] && grep -q 'run-2' \"\$entry\" && ! grep -q 'run-1' \"\$entry\""
 
-# 4b. --refresh on engine failure: stale entry deleted, rc propagated.
+# 4b. --recache on engine failure: stale entry deleted, rc propagated.
 clear_cache
 printf '%s' "$CONVO" | "$TOOLS" --cache git >/dev/null 2>&1   # seed success
-rc=0; printf '%s' "$CONVO" | STUB_FAIL=1 "$TOOLS" --refresh git >/dev/null 2>&1 || rc=$?
-check "--refresh deletes stale entry on engine failure" \
+rc=0; printf '%s' "$CONVO" | STUB_FAIL=1 "$TOOLS" --recache git >/dev/null 2>&1 || rc=$?
+check "--recache deletes stale entry on engine failure" \
     "[[ \$rc == 7 && \$(entries) == 0 ]]"
 
 # 5. Engine non-zero rc under --cache: rc propagated, nothing stored.
@@ -105,7 +105,7 @@ check "HX_NO_CACHE overrides --cache" \
     "[[ \$(runs) == 1 && \$(entries) == 0 ]]"
 
 # 7. Mutually-exclusive flags: exit 2.
-for pair in "--cache --refresh" "--cache --no-cache" "--refresh --no-cache"; do
+for pair in "--cache --recache" "--cache --no-cache" "--recache --no-cache"; do
     rc=0; printf '%s' "$CONVO" | "$TOOLS" $pair git >/dev/null 2>&1 || rc=$?
     check "$pair is a usage error" "[[ \$rc == 2 ]]"
 done
