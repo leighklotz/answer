@@ -658,7 +658,7 @@ function _tools_cache_put() {
 
 function _tools_cache_del() {
   # $1 -- key from _tools_cache_key. Removes the entry for that key, if any,
-  # so a --refresh run leaves no stale entry behind when the engine fails
+  # so a --recache run leaves no stale entry behind when the engine fails
   # (design-3 §3). Degrades with log_warn.
   local key="$1" cache_file
   cache_file="$(_tools_cache_path "$key")"
