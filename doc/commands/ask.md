@@ -18,7 +18,7 @@ The command performs "idempotent" turn resolution via the downstream `answer`/`_
 
 Routing is mode dependent:
 * `--tee` / `-t` resolves the turn immediately via `_infer`, prints a human readable preview to stderr and forwards the updated JSON history to stdout.
-* Interactive terminal or `--answer` pipes the built message payload through `${SCRIPT_DIR}/answer` for immediate plain-text output.
+* TTY stdout or `--answer` pipes the built message payload through `${SCRIPT_DIR}/answer` for immediate plain-text output.
 * Pure pipeline mode forwards `PIPELINE_MAGIC_HEADER` + messages to stdout for the next stage.
 
 ## Options
@@ -55,7 +55,7 @@ The output behavior depends on how you are using it as part of a pipeline:
 | Mode | Context | stdout (Data stream) | stderr (Terminal Feedback) |
 |------|---------|-------------------|----------------------------|
 | **Extraction Endpoint** | Terminal or `--answer` mode, `... \| answer \| python` | Plain text from `answer` – raw content of the assistant's latest message. | Inference status icons and errors from `answer`. |
-| **Pipeline Mode** | Non-TTY, no `--tee`, no `--answer` | `PIPELINE_MAGIC_HEADER` + JSON messages for the next stage. | `💬` indicator; hovering it shows the first 32 characters of your last user message. |
+| **Pipeline Mode** | Non-TTY, no `--tee`, no `--answer` | `PIPELINE_MAGIC_HEADER` + JSON conversation state for the next stage; pending inference is resolved downstream. | `💬` indicator; hovering it shows the first 32 characters of your last user message. |
 | **Observation Mode (`--tee`)** | Mid-pipeline inspection | `PIPELINE_MAGIC_HEADER` + full resolved JSON conversation array. | Human-readable assistant preview + inference status emojis. |
 
 ### 2. Visual Feedback (stderr)
