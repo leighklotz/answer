@@ -8,15 +8,11 @@ source "$SCRIPT_DIR/functions.sh"
 
 emit_icon_tooltip "$COMPUTER_ICON" "$(uname -sr)..."
 
-printf '%s\n' '# Description of this system:'
+PS4='\$ '
+set -x
 uname -a
-
-if command -v lscpu >/dev/null 2>&1; then
-    lscpu | grep '^ *Model name:'
-fi
-
-if [[ -r /etc/os-release ]]; then
-    grep '^PRETTY_NAME' /etc/os-release || true
-fi
+lscpu | grep '^ *Model name:'
+grep '^PRETTY_NAME' /etc/os-release || true
+free
 
 
