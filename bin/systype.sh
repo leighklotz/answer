@@ -8,11 +8,16 @@ source "$SCRIPT_DIR/functions.sh"
 
 emit_icon_tooltip "$COMPUTER_ICON" "$(uname -sr)..."
 
-PS4='\$ '
-set -x
-uname -a
-lscpu | grep '^ *Model name:'
-grep '^PRETTY_NAME' /etc/os-release || true
-free
+run() {
+    printf '$ %s\n' "$1"
+    bash -c "$1" 2>&1
+}
 
+printf '```bash\n'
 
+run 'uname -a'
+run "lscpu | grep '^ *Model name:'"
+run "grep '^PRETTY_NAME' /etc/os-release"
+run 'free'
+
+printf '```\n'
