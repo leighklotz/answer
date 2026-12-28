@@ -41,7 +41,7 @@ done
 resolved_history=$(_infer)
 if [[ $? -ne 0 ]]; then
    if [[ -n "${LOG_QUERIES}" ]]; then
-       printv -v msg "Cannot extract assistant message content from\n%s\n" "$resolved_history"
+       printf -v msg "Cannot extract assistant message content from\n%s\n" "$resolved_history"
        log_and_exit 1 "$msg"
    else
        log_and_exit 1 "Inference failed."
