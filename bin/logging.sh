@@ -22,7 +22,7 @@ if [[ "${HX_ICON_STYLE:-emoji}" == "emoji" ]]; then
   CONVO_ICON=$'\U0001f4ad\ufe0f'         # 💭️
   DECISION_ICON=$'\u2696\ufe0f'          # ⚖️
   ERROR_ICON=$'\u274c\ufe0f'             # ❌️
-  EXIT_ICON=$'\u26d4\ufe0f'              # ⛔️
+  EXIT_ICON=$'\U1f6d1\ufe0f'             # 🛑️
   GREEN_CHECK_ICON=$'\u2705\ufe0f'       # ✅️
   INBOX_ICON=$'\U0001f4e5\ufe0f'         # 📥️
   INFERENCE_ICON=$'\u2728\ufe0f'         # ✨️
@@ -52,10 +52,10 @@ else
   CONVO_ICON=$'\U0001f4ad\ufe0e'         # 💭︎
   DECISION_ICON=$'\u2696\ufe0e'          # ⚖︎
   ERROR_ICON=$'\U274c\ufe0e'             # ❌︎
-  EXIT_ICON=$'\U26d4\ufe0e'              # ⛔︎
+  EXIT_ICON=$'\U1f6d1\ufe0e'             # 🛑︎
   GREEN_CHECK_ICON=$'\U2705\ufe0e'       # ✅︎
   INBOX_ICON=$'\U0001f4e5\ufe0e'         # 📥︎
-  INFERENCE_ICON=$'\U2728\ufe0e'         # ✨︎
+  INFERENCE_ICON=$'\u2728\ufe0e'         # ✨︎
   INFO_ICON=$'\U2139\ufe0e'              # ℹ︎
   MARKDOWN_ICON=$'\U0001f4d1\ufe0e'      # 📑︎
   PIN_ICON=$'\U0001f4cc\ufe0e'           # 📌︎
@@ -73,7 +73,7 @@ else
   TRASH_ICON=$'\U0001f5d1\ufe0e'         # 🗑︎
   USER_INPUT_ICON=$'\U0001f4ac\ufe0e'    # 💬︎
   VERBOSE_ICON=$'\U0001f4e3\ufe0e'       # 📣︎
-  WARNING_ICON=$'\U26a0\ufe0e'           # ⚠︎
+  WARNING_ICON=$'\U26a0\ufe0e'           # ⚠
 fi
 
 # RWK: https://gist.github.com/akostadinov/33bb2606afe1b334169dfbf202991d36?permalink_comment_id=4962266#gistcomment-4962266
@@ -103,13 +103,13 @@ function log_with_icon {
 function log_verbose {
   local prog="$(basename "$0")"
   local message="${1:-}"
-  if [ -n "${VERBOSE}" ]; then
+  if [ -n "${VERBOSE:-}" ]; then
     log_with_icon "$VERBOSE_ICON" "${prog}: ${message}"
   fi
 }
 
 function log_debug {
-  if [ -n "${DEBUG}" ]; then
+  if [ -n "${DEBUG:-}" ]; then
     local prog="$(basename "$0")"
     local message="${1:-}"
     log_with_icon '🐞' "${COLOR_BLUE}DEBUG ${prog}:${NOCOLOR} ${message}"
@@ -117,7 +117,7 @@ function log_debug {
 }
 
 function log_info {
-  if [ -n "${INFO}" ]; then
+  if [ -n "${INFO:-}" ]; then
     local prog="$(basename "$0")"
     local message="${1:-}"
     log_with_icon "$INFO_ICON" "${COLOR_GREEN}INFO ${prog}:${NOCOLOR} ${message}"
@@ -132,7 +132,7 @@ function log_warn {
 }
 
 function log_trace {
-  if [ -n "${TRACE}" ]; then
+  if [ -n "${TRACE:-}" ]; then
     local prog="$(basename "$0")"
     local message="${1:-}"
     log_with_icon "$TRACE_ICON" "${COLOR_BLUE}TRACE ${prog}:${NOCOLOR} ${message}"
@@ -182,7 +182,7 @@ emit_icon_tooltip() {
     tooltip="${tooltip//;/}"
     tooltip="${tooltip//$'\x1b'/}"
 
-    if [[ "$TERM" == "emacs" || "$TERM" == "dumb" || "$TERM" == "glass" ]]; then
+    if [[ "${TERM:-}" == "emacs" || "${TERM:-}" == "dumb" || "${TERM:-}" == "glass" ]]; then
         printf '%s' "$icon" >&2
     elif [[ "$icon" =~ [[:alnum:]] ]]; then
         # Ghostty ignores text= and shows the URI on hover,

@@ -1,6 +1,6 @@
 # unfence
 
-**`unfence`** is an intelligent extraction utility designed to isolate code blocks from Markdown content within a pipeline. It bridges the gap between conversational LLM output (which contains explanations, multiple snippets, and metadata) and shell execution environments by stripping away non-code text.
+**`unfence`** is an intelligent extraction utility designed to isolate code blocks from Markdown content within a pipeline. It bridges the gap between conversational LLM output (which contains explanations, multiple snippets, and metadata) and shell execution environments by stripping away non-code text. It serves as a human control point and requires human confirmation.
 
 ## Synopsis
 
@@ -15,7 +15,7 @@ The optional `[LANGUAGE]` argument allows you to target a specific block type im
 When an LLM generates a response, it typically wraps code within Markdown fences (e.g., \`\`\`bash). **unfence** scans the input, identifies available fenced blocks, and extracts content for execution or further processing. 
 
 Unlike a simple parser that only finds the first block, **unfence** is context-aware:
-* **Adaptive Extraction:** If no language is provided and only one block exists, it extracts it directly (with an interactive safety prompt if piped). If multiple blocks exist, it enters **Selection Mode**. It also performs basic language inference from shebangs within the code block if a fence lacks a specific language tag (e.g., detecting `bash` or `python`).
+* **Adaptive Extraction:** If no language is provided and only one block exists, it extracts it directly (with an interactive safety prompt if piped). If multiple blocks exist, it enters **Selection Mode**. It also performs basic language inference from shebangs within the code block if a fence lacks a specific language tag (detecting `bash` or `python`).
 * **Language Sniping:** Providing a language argument (e.g., `unfence python`) filters the available blocks to those matching that specific language tag. 
 * **Auto-answer & Cache Integration:** If the input begins with the pipeline magic header (`Content-Type: application/x-llm-history+json`), it automatically invokes the `answer` command to resolve the conversation state into plain text before attempting extraction. Because this uses the Answer caching mechanism, subsequent extractions of identical prompts are instantaneous and do not require new API calls.
 * **Pipeline Safety Gate:** To prevent accidental execution of dangerous code in a pipeline, it provides an interactive safety gate via `/dev/tty` whenever its output is being redirected or when multiple choices are available. This ensures that the prompt does not corrupt your data stream (`stdout`).
@@ -34,12 +34,14 @@ The behavior of `unfence` depends on whether it receives structured history or r
 ### 1. Selection Mode (Multiple Blocks)
 If your input contains several different code blocks and you run `unfence` without a target language, the script will prompt you to choose which one to extract:
 * **By Index:** Enter the number of the block (e.g., `1`, `2`).
-* **By Language:** Enter the name of a language present in the list (e.g., `bash`, `python`) to filter down further.
+* **By Language:** Enter the name of a language present in the list (e.g., `bash`, `python`) to filter down further. If the name matches more than one block you are asked to disambiguate by number.
+* **Cancel:** `q`, `quit`, or `n`.
 
 ### 2. Targeted Mode (`unfence <lang>`)
 If you run `unfence python`, the script skips general selection and attempts to find all blocks matching that tag:
+* **No Match:** It exits 1 with `No code block matching '<lang>' found.`
 * **One Match:** It identifies that specific block and prompts for confirmation (if piped/redirected).
-* **Multiple Matches:** It asks which of the matching indices you wish to extract via an interactive prompt.
+* **Multiple Matches:** It asks which of the matching indices you wish to extract via an interactive prompt (cancel with `q`/`quit`).
 
 ## Pipeline Safety Gate
 
@@ -48,11 +50,34 @@ To prevent the accidental execution of incorrect or dangerous code in a pipeline
 2. Multiple blocks are detected, requiring user selection to resolve ambiguity.
 
 **The Workflow:**
-* **Preview:** The extracted content (or the list of options) is displayed to **stderr** via a pager so that it does not interfere with the pipe. Pager priority: `batcat` $\rightarrow$ `bat` $\rightarrow$ `cat`. 
-* **Confirmation Prompt:** You are prompted in your terminal (reading from `/dev/tty`) : `🤖 Proceed with this command? (y/N): `. This prompt appears on your screen but is *not* sent to the next command in the pipeline.
+* **Preview:** The whole resolved input (not just the extracted block) is displayed to **stderr** via a pager so that it does not interfere with the pipe. Pager priority: `$PIPETEST_PAGER` $\rightarrow$ `batcat --style=numbers,grid` $\rightarrow$ `bat --style=numbers,grid` $\rightarrow$ `cat`.
+* **Confirmation Prompt:** You are prompted in your terminal (reading from `/dev/tty`), with the exact wording depending on the mode:
+    * single, untargeted block: `🤖 Proceed? (y/N): `
+    * single targeted match: `🤖 Found targeted block (<lang>). Proceed with this command? (y/N): `
+    * several blocks: `🤖 Found N code blocks. Extract which? (e.g., bash, python, 1, 2, ..., n, q): `
+
+  This prompt appears on your screen but is *not* sent to the next command in the pipeline.
 * **Decision:** 
-    * **`y`**: The selected content is sent to `stdout` for the next command.
-    * **Any other key**: The process prints `🚫 discarded` to `stderr` and exits safely, preventing execution of potentially incorrect code.
+    * **`y`** (or a block number / unambiguous language name at a selection prompt): The selected content is sent to `stdout` for the next command.
+    * **Any other key**: The process prints `🚫 cancelled by user - output discarded` to `stderr` and exits 1, preventing execution of potentially incorrect code.
+
+**No TTY?** If `/dev/tty` is unavailable — non-interactive shells, CI runners, containers, or bare shells with no controlling terminal — the gate cannot be answered. The script fails closed at the prompt rather than silently extracting and emitting code. This is the gate working as designed, not a bug. There is no flag or environment variable that disables it.
+
+## Exit Codes
+
+| Code | Meaning |
+|------|---------|
+| 0 | A block was extracted and written to stdout |
+| 1 | Cancelled at the confirmation/selection prompt, no block matched the requested language, or `answer` failed to resolve the magic header |
+| 2 | No fenced code block found in the input (`⚠️ WARN ... No fenced code block found`) |
+
+## Scripted, CI & Automated Use
+
+`unfence` is a **human control gate**. It has no non-interactive mode and no `--yes` flag: every piped or redirected extraction is confirmed by a human at `/dev/tty`. There is nothing to opt in to, because opting out is deliberately not offered.
+
+- **Do not use `unfence` as a scripted or CI extractor.** For deterministic, non-interactive extraction (scripts, pipelines, CI), the documented path is [toolex](https://github.com/leighklotz/toolex). Automatic extraction is a user choice and is performed there, outside this tool.
+- **Do not expect a TTY-free bypass.** There is no `--yes`/`--no-confirm`/`-y` flag and no `UNFENCE_YES`/`UNFENCE_NO_CONFIRM` environment variable; the only gate-skipping is done in your own script by choosing toolex instead of unfence.
+- **Choosing toolex is the opt-in.** When your pipeline needs to run end-to-end without a human in the loop, invoke toolex explicitly (see the README and `doc/commands/` for how that integrates with the harness). `unfence` stays out of that path.
 
 ## Examples
 

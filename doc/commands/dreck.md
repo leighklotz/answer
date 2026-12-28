@@ -17,13 +17,17 @@ The `--` separator is used to pass additional user prompt words that are appende
 
 ## Description
 
-`dreck` sources `env.sh`, `logging.sh` and `functions.sh` and then builds a conversation with `ask`. 
+`dreck` sources `env.sh` and `logging.sh`, then sources `commands/hx-bootstrap.sh` and runs `hx core` so the rest of the toolchain is on `PATH`.
 
-If two positional arguments are provided, it first performs an equality check using `cmp`; if the files are identical, it reports this fact via `log_info` and exits immediately without triggering an LLM inference. If they differ, it checks whether the second file starts with a Markdown code fence (``` ``` ```) or an `lx` file header (`# file `); if so, it logs the reason and exits with status 1. Otherwise, it proceeds to comparison.
+If two positional arguments are provided, it first performs an equality check using `cmp --quiet`; if the files are identical, it prints `Files are identical.` and exits immediately without triggering an LLM inference. If they differ, it checks whether the second file starts with a Markdown code fence (``` ``` ```) or an `lx` file header (`# file `); if so, it prints the reason and exits with status 11 or 12 respectively. Otherwise, it proceeds to comparison.
 
-The fixed system prompt used for every comparison is:
+The fixed prompt used for every comparison is:
 
-> Perform a rigorous comparison between these two files. 0) if the file is JSON, empty, binary data, etc. report that fact and stop immediately. 1) Detect any 'LLM dreck' in the second file (unnecessary conversational intro/outro or boilerplate). 2) Check for lazy elisions—ensure no critical content from the first file was omitted, summarized away, or truncated in the second version. 3) Conclude if the changes represent a substantive improvement in quality and completeness.
+> Perform a rigorous comparison between these two files.
+> 0) If the file is JSON, empty, binary data, etc. report that fact and stop immediately.
+> 1) Detect any 'LLM dreck' in the second file (unnecessary conversational intro/outro or boilerplate).
+> 2) Check for lazy elisions—ensure no critical content from the first file was omitted, summarized away, or truncated in the second version.
+> 3) Conclude if the changes represent a substantive improvement in quality and completeness.
 
 Words supplied after `--` on the command line are collected into `USER_PROMPT` and appended to the base prompt before the `ask` call.
 
@@ -39,7 +43,7 @@ When no files are given the pipeline is:
 ask "$@" "$PROMPT"
 ```
 
-In both cases `$PROMPT` already includes the user-supplied extension (if any).
+In both cases `$PROMPT` already includes the user-supplied extension (if any). Note that `"$@"` is forwarded verbatim, so all arguments — including the `--` separator and the extra prompt words — are also visible to `ask`.
 
 ## Input Modes
 
@@ -61,8 +65,6 @@ In both cases `$PROMPT` already includes the user-supplied extension (if any).
 $ dreck original.md rewritten.md
 $ dreck file1.txt file2.txt
 $ lx file1.txt file2.txt | dreck
-```
-$ dreck original.md rewritten.md
 ```
 
 **Compare two files with an additional instruction**
@@ -86,3 +88,13 @@ Use the git context command `gx` to use dreck to compare the current working-tre
 $ gx start-llama-server.sh | dreck
 $ gx start-llama-server.sh | dreck -- "Highlight any missing code blocks"
 ```
+
+## Exit Codes
+
+| Code | Meaning |
+| :--- | :--- |
+| **0** | Comparison completed and reported. |
+| **10** | The two files are identical; no inference was run. |
+| **11** | The second file starts with a Markdown code fence; not going further. |
+| **12** | The second file looks like it starts with an `lx` file header; not going further. |
+

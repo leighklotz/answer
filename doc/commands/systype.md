@@ -17,12 +17,12 @@ When executed, `systype` prints a self-documenting Markdown block suitable for i
 * A header `# Description of this system:`
 * An opening Markdown code fence ```` ```bash ````
 * The literal prompt `$ uname -a` followed by the live output of `uname -a`
-* The literal prompt `$ cat /etc/os-release` followed by the output of `/etc/os-release` with lines matching `^[A-Z_]+_URL="http` removed via `egrep -v`
+* The contents of `/etc/os-release` with lines matching `^[A-Z_]+_URL="http` removed via `egrep -v`
 * A closing Markdown code fence ```` ``` ````
 
 The output is intentionally formatted as a bash fenced block so that downstream tools such as `lx`, `help` and `ask` treat the system data as structured context rather than raw text.
 
-A `$COMPUTER_ICON` status icon is printed to **stderr** before the Markdown block, providing a visual cue in the terminal without interfering with the piped `stdout` stream.
+A `$COMPUTER_ICON` status icon is printed to **stderr** before the Markdown block, and after `uname -a` an `emit_icon_tooltip` call emits the same icon on **stderr** with the mouseover tooltip text `$(uname -sr)...`. These terminal cues do not interfere with the piped `stdout` stream.
 
 ## Output format
 
@@ -31,7 +31,6 @@ A `$COMPUTER_ICON` status icon is printed to **stderr** before the Markdown bloc
 ```bash
 $ uname -a
 <uname -a output>
-$ cat /etc/os-release
 <filtered /etc/os-release output>
 ```
 ```
@@ -54,4 +53,3 @@ $ systype | help "summarize my OS and kernel"
 
 ```bash
 $ systype | ask "what is my current distribution?" | ask "what is the default package manager for it?"
-```

@@ -6,9 +6,6 @@ source "${SCRIPT_DIR}/logging.sh"
 set -euo pipefail
 
 # lx.sh - minimal reliable wrapper: print files inside fenced code blocks.
-# Fixes: skip non-regular files (directories), avoid indexing associative array
-# with empty keys, safer stdin collection.
-# Inspired by a subset of <https://github.com/rasros/lx> but vibe coded in bash
 
 declare -A ext_langs=(
   [go]=go [py]=python [js]=javascript [jsx]=jsx
@@ -23,7 +20,7 @@ BEFORE=""   # override with --before
 AFTER=""    # override with --after
 
 usage() {
-  cat <<'EOF'
+  cat >&2 <<'EOF'
 Usage: lx.sh [--before=STR] [--after=STR] [files...]
 Reads file paths from args and/or stdin (one per line).
 Placeholders supported in --before: {filename}, {language}

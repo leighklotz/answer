@@ -19,6 +19,10 @@
 #
 # Output modes: --json (answers object on stdout), --tee (summary on stderr,
 # full response on stdout), default: full response JSON on stdout.
+#
+# stdout is ALWAYS raw JSON with no magic header. A decision response is not
+# a conversation (x-llm-history) stream and must never be tagged as one or
+# piped into `answer` / `_infer`, whose contract is a chat-message array.
 
 SCRIPT_DIR="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
 source "${SCRIPT_DIR}/env.sh"
@@ -48,6 +52,9 @@ Schema (one of):
 
 Input (auto-detected): pipeline JSON history (magic header), a bare JSON
 conversation array, or raw text — raw text is used verbatim as the state.
+
+Output: raw response JSON on stdout, with no magic header. The response is
+a decision object, not a chat history; do not pipe it into `answer`.
 
 Exit codes: 0 success, 1 usage/schema/API failure, 2 interrupted.
 
@@ -232,6 +239,8 @@ if [[ -z $answers ]]; then
 fi
 
 # --- OUTPUT ---
+# stdout is always raw JSON: a decision response is not a chat history, so
+# it carries no magic header and is not consumable by `answer` / `_infer`.
 if [[ $TEE_MODE -eq 1 ]]; then
   emit_icon_tooltip "${TEE_ICON}" "decision"
   jq -r '.answers | to_entries[] | "\(.key): " +
@@ -239,7 +248,7 @@ if [[ $TEE_MODE -eq 1 ]]; then
      elif .value.type == "choice" then "choice=\(.value.choice) (conf=\(.value.confidence))"
      elif .value.type == "score" then "score=\(.value.score) (conf=\(.value.confidence))"
      else (.value | tostring) end)' <<< "$response_json" >&2
-  printf "%s\n%s\n" "${PIPELINE_MAGIC_HEADER}" "$(jq -c . <<< "$response_json")"
+  jq -c . <<< "$response_json"
 elif [[ $JSON_MODE -eq 1 ]]; then
   jq . <<< "$answers"
 else

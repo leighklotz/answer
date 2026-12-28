@@ -20,7 +20,11 @@ while [[ $# -gt 0 ]]; do
         --answer) ANSWER_MODE="1"; shift ;;
         --) break ;;
         --help) echo "Usage: ask [-i|--input] [--use-system-message] [--tee|-t] [prompt]" >&2; exit 0;;
-        --*|-*) echo "unrecognized option $1"; exit 0 ;;
+        --*|-*)
+            echo "ask: unrecognized option $1" >&2
+            echo "Usage: ask [-i|--input] [--use-system-message] [--tee|-t] [prompt]" >&2
+            exit 1
+            ;;
         *) break ;;
     esac
 done
@@ -31,7 +35,7 @@ prompt="$*"
 # If stdin is a pipe OR if we are in a TTY and -i was specified
 if [[ ! -t 0 || "$PLAIN_INPUT" == "1" ]]; then
     _mktemp_reg 'ask.XXXXXX.txt' && stdin_tmp="$MKTEMP_REG"
-    
+
     # Prompt if we are in a TTY and -i was specified
     if [[ -t 0 && "$PLAIN_INPUT" == "1" ]]; then
         printf "%s Give input followed by Ctrl-D:\n" "$USER_INPUT_ICON" >&2
@@ -54,7 +58,7 @@ if [[ ! -t 0 || "$PLAIN_INPUT" == "1" ]]; then
         else
             # If it's not history and not -i, we treat the piped input as the content
             # but we don't set PLAIN_INPUT="1" because we want to preserve the prompt merge logic below
-            : 
+            :
         fi
     fi
 
@@ -71,20 +75,29 @@ if [[ ! -t 0 || "$PLAIN_INPUT" == "1" ]]; then
 
         tail -n +2 "$stdin_tmp" > "$clean_stdin_tmp"
 
-        log_debug "TEE_MODE=$TEE_MODE resolving incoming history"
-        if ! clean_stdin=$(_infer < "$clean_stdin_tmp"); then
-            log_and_exit 1 "Inference failed while resolving prior conversation state."
-        fi
-
-        if ! jq -e '.' <<< "$clean_stdin" >/dev/null 2>&1; then
-            log_and_exit 1 "$0:  infer returned invalid JSON."
+        log_debug "TEE_MODE=$TEE_MODE validating incoming history"
+        # A tools/toolex result is already a conversation array.  Do not run
+        # _infer here: inference can be needed by answer/TEE, but merging a new
+        # prompt must not turn into an API call or discard the history.  Append
+        # the new user message directly to the array.
+        clean_stdin=$(cat "$clean_stdin_tmp")
+        if ! jq -e 'type == "array"' <<< "$clean_stdin" >/dev/null 2>&1; then
+            log_and_exit 2 "$0:  infer returned invalid JSON or a non-array history."
         fi
 
         if [[ -n "$prompt" ]]; then
             new_msg=$(jq -n --arg p "$prompt" '{"role":"user","content":$p}')
-            messages=$(jq -n -c --argjson n "$new_msg" --argjson h "$clean_stdin" '$h + [$n]' 2>/dev/null)
-            if [[ -z "$messages" ]] || ! jq -e '.' <<< "$messages" >/dev/null 2>&1; then
-                log_and_exit 1 "Failed to merge new prompt into conversation history."
+
+            # Pass the new message as JSON, not through a second input file.
+            # This keeps the merge independent of jq -s multi-file semantics
+            # and works for large or replayed toolex histories.
+            messages=$(jq -c --argjson new_msg "$new_msg" '. + [$new_msg]' <<< "$clean_stdin")
+            merge_rc=$?
+            if (( merge_rc != 0 )) || [[ -z "$messages" ]]; then
+                log_and_exit 2 "Failed to merge new prompt into conversation history (jq exit $merge_rc): new_msg=$new_msg clean_stdin=$clean_stdin"
+            fi
+            if ! jq -e 'type == "array"' <<< "$messages" >/dev/null 2>&1; then
+                log_and_exit 2 "Failed to merge new prompt into conversation history: messages is not a JSON array: $messages"
             fi
         else
             messages="$clean_stdin"
@@ -99,7 +112,7 @@ if [[ ! -t 0 || "$PLAIN_INPUT" == "1" ]]; then
 elif [[ -n "$prompt" ]]; then
     log_debug "MODE: Interactive Command Line Argument (No stdin, no -i)"
 
-    messages=$(jq -n --arg p "$prompt" '[{"role":"user","content":$p}]')
+    messages=$(jq -n --arg p "$prompt" '[{role:"user", content:$p}]')
 else
     exit 1
 fi
@@ -124,10 +137,10 @@ if [ -n "$TEE_MODE" ]; then
 
     # Extract the last assistant reply
     assistant_reply=$(jq -r '.[-1].content // empty' <<< "$full_convo" 2>/dev/null)
-    
+
     # Print human-readable text to stderr
     printf '\n%s\n' "$assistant_reply" >&2
-    
+
     # Forward full JSON history to stdout
     printf "%s\n%s\n" "${PIPELINE_MAGIC_HEADER}" "$full_convo"
 elif [ -t 1 ] || [ -n "$ANSWER_MODE" ]; then

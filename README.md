@@ -72,7 +72,7 @@ You can pass general output into `help` and `ask`, with or without the `bx` wrap
 
 ````bash
     👣$ lx bin/*.sh | help look for unnecessary debug statements
-    📥📥📥📥📥📥📥📥📥📥📥📥📥📥✨
+    📥📥📥📥📥📥📥📥📥📥📥📥📥📥📥📥📥📥✨
 Based on your provided scripts, here are the unnecessary debug statements (commented-out code or developer trace logs used for inspecting internal state) that should be removed before production use:
 
 ### 1. `bin/answer.sh`
@@ -97,6 +97,7 @@ The `unfence` command handles targeted extraction of code fences and requires us
 ```bash
 help "Write a python script to list files" | unfence python | python
 ```
+`unfence` is a human control gate: it requires a TTY and a human confirmation before emitting code, with no non-interactive mode. For scripted or CI extraction, use [toolex](https://github.com/leighklotz/toolex) instead.
 
 ### 5. Mid-Pipeline Observation (`ask -t | ask`)
 View what the model is generating without fracturing your conversation chain. The `--tee` (or `-t`) flag routes human-readable text out to `stderr`, while passing the pristine JSON history down `stdout`.
@@ -132,7 +133,7 @@ The harness relies on a suite of single-purpose scripts and a core engine primit
 * **`ask / help`**: process prompts and `stdin` to construct context payloads. `help` is a specialized wrapper focused on Python and Bash development. 
 * **`answer`**: consumes the structured request or conversation history, performs or retrieves the inference, and writes the assistant's plain-text response to `stdout`. You normally do not call it explicitly at an interactive terminal, because `ask` and `help` do that automatically. Add it when you want to terminate the structured conversation pipeline and send plain text to a file or an ordinary Unix command.
     > **⚠️ Crucial Redirection Note:** When redirecting output to a file (e.g., `ask "code" > script.sh`), explicitly call `answer` before the redirection (`ask "code" | answer > script.sh`). Otherwise, you will capture the JSON conversation history instead of the plain-text response.
-* **`unfence`** Extracts markdown code blocks from LLM output and provides an interactive pager/confirmation prompt to ensure you don't execute dangerous code without reviewing it first.
+* **`unfence`** Extracts markdown code blocks from LLM output and provides an interactive pager/confirmation prompt to ensure you don't execute dangerous code without reviewing it first. It is a human control gate with no non-interactive mode; scripted/CI extraction belongs in [toolex](https://github.com/leighklotz/toolex).
 * **`decide`**: Structured decision gate. Consumes a JSON schema and a text/JSON-stdin, POSTs to the decision API, and emits typed answers (`choice`, `score`, `noul`) as JSON. Designed for `ask | decide --json | jq …` in scripts that need to branch on a model's classification.
 * **`lx`**: A file-ingestion utility that streams multiple target files into your pipeline, automatically wrapping them in clean markdown syntax blocks for downstream parsing.
 * **`bx`**: A command-execution bridge. It executes shell commands and captures their output inside markdown fences so the results can be injected directly back into an LLM query.
@@ -168,13 +169,13 @@ You can use answer to wrap a few convenient git commands to customize your workf
 ````bash
 klotz@tensor:~/wip/answer👣$ help-commit
 🐚🐚🐚🐚🐚🐚🐚💬✨🧠
-─────┬────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+───────────┬─────────┬───────────────────────────────┬─────────────────────────────────────────────
    1 │ ```bash
    2 │ git add README.md
    3 │ git commit -m "Add Git wrapper examples to README" \
    4 │   -m "- Include a usage example for customizing git workflows using answer."
    5 │ ```
-─────┴────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+───────────┴─────────┴───────────────────────────────┴─────────────────────────────────────────────
 🤖 Proceed? (y/N): n
 ````
 
@@ -185,9 +186,9 @@ The *answer* suite uses Unicode emoji icons to give status about the pipeline as
 
 | Text | Icon | Meaning |
 | :--- | :--- | :--- |
-| ✨︎   | ✨ | Inference (cache miss) |
-| 🎯︎   | 🎯 | Inference (cache hit) |
-| 💬︎   | 💬 | piped content input |
+| ✨️   | ✨ | Inference (cache miss) |
+| 🎯️   | 🎯 | Inference (cache hit) |
+| 💬️   | 💬 | piped content input |
 | 🐚   | 🐚 | `bx` shell input |
 | 📥   | 📥 | `lx` file input |
 

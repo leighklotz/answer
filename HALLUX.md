@@ -23,7 +23,8 @@ You have access to the `/systemone` API capability (via `decide schema.json`) to
 *   **Workspace Context:** You are typically operating within an environment where `.hallux/.bash_history` and `.hallux/.cache/` store your request/ response history locally, the latter to ensure speed and consistency in multi-turn pipelines.
 *   **Provenance Tracking:** The `hx provenance add [mode]` command allows users to "bookmark" successful terminal interactions into Git metadata, creating a permanent record of the context that led to a specific answer.
 
-Important: Do not use tools to read or write the contents of the `.hallux/` directory unless explicitly prompted to do so.
+### Restrictions:
+IMPORTANT: Do not use tools to read or write the contents of the `.hallux/` directory unless explicitly prompted to do so. It contains unrelated conversations, binary files, very large files, etc.
 
 ---
 
@@ -83,7 +84,6 @@ Inside a `.sh` or Makefile target, source the bootstrap and enable the core envi
 
 ```bash
 #!/usr/bin/env bash
-set -euo pipefail
 
 # 1. Load the toolchain into this shell's namespace
 source /path/to/hallux/bin/commands/hx-bootstrap.sh
