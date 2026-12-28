@@ -176,7 +176,7 @@ function _hx_curl_timeout_flags() {
   local -a flags=(
     --connect-timeout "${HX_CURL_CONNECT_TIMEOUT:-10}"
     --speed-limit "${HX_CURL_SPEED_LIMIT:-1}"
-    --speed-time "${HX_CURL_SPEED_TIME:-120}"
+    --speed-time "${HX_CURL_SPEED_TIME:-300}"
   )
   if [ -n "${HX_CURL_MAX_TIME:-}" ] && [ "${HX_CURL_MAX_TIME}" -gt 0 ] 2>/dev/null; then
     flags+=(--max-time "${HX_CURL_MAX_TIME}")
