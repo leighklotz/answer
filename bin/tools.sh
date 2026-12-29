@@ -153,6 +153,8 @@ done
 (( ${#tools_flag_args[@]} )) && cmd+=("${tools_flag_args[@]}")
 
 # -------------------------------------------------------------- execution ---
+# Optional stdin source (design-3 §5): defaults to the real stdin, so the
+# uncached path runs the engine exactly as before.
 run_engine() {
     if [[ -n ${1:-} ]]; then
         "${cmd[@]}" < "$1"

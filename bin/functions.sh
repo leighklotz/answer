@@ -522,6 +522,8 @@ function _infer () {
             _infer_request_post "$endpoint" "$tmp_req" "$api_key"
         fi
     ) || {
+        # The transport has already logged the body and the exit status; the
+        # response is unusable, so stop before the cache can record it.
         return 1
     }
 
