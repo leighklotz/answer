@@ -49,8 +49,8 @@ if [[ $? -ne 0 ]]; then
 fi
 
 # Print a newline to stderr to move the cursor past the cache icons
-# before the final output is printed to stderr console.
-if [ -t 1 ]; then
+# before the final output is printed to stderr console, unless icons are suppressed.
+if [[ -t 1 && "${HX_ICON_STYLE}" != 'none' ]]; then
   printf '\n' >&2
 fi
 
