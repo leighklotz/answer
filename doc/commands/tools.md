@@ -66,8 +66,8 @@ To maximize security, you can restrict tools not just by *module*, but also by s
 
 | Syntax | Meaning | Example | Effect |
 | :--- | :--- | :--- | :--- |
-| `module` | **Full Access** | `git` | Grants all capabilities (e.g., read/write) within that module. |
-| `mod:cap` | **Capability Scoping** | `file:read` | Allows the `read` capability for any resource in the file module, but denies `write`. |
+| `module` | **Minimal Access** | `git` | Grants minimal capabilities (e.g., read) within that module. |
+| `mod:cap` | **Capability Scoping** | `file:read` | Allows the `read` capability for any resource in the file module, but denies `write` and `search`. |
 | `mod:cap=pat` | **Resource Restriction** | `'file:read=*.py'` | The LLM can only use `file:read` on files ending in `.py`. Accessing `README.md` will fail. |
 | `mod:cap=p1,p2` | **Multiple Patterns** | `'file:read=docs/*.md,log/*.txt'` | Allows reading any markdown file in `/docs/` or text files in `/logs/`. |
 

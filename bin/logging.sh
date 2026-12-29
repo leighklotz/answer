@@ -21,6 +21,7 @@ if [[ "${HX_ICON_STYLE:-emoji}" == "emoji" ]]; then
   COMPUTER_ICON=$'\U0001f5a5\ufe0f'      # 🖥️
   CONVO_ICON=$'\U0001f4ad\ufe0f'         # 💭️
   DECISION_ICON=$'\u2696\ufe0f'          # ⚖️
+  DOCUMENTATION_ICON=$'\U0001F4DC\ufe0f' # 📜️
   ERROR_ICON=$'\u274c\ufe0f'             # ❌️
   EXIT_ICON=$'\U1f6d1\ufe0f'             # 🛑️
   GREEN_CHECK_ICON=$'\u2705\ufe0f'       # ✅️
@@ -51,6 +52,7 @@ else
   COMPUTER_ICON=$'\U0001f5a5\ufe0e'      # 🖥︎
   CONVO_ICON=$'\U0001f4ad\ufe0e'         # 💭︎
   DECISION_ICON=$'\u2696\ufe0e'          # ⚖︎
+  DOCUMENTATION_ICON=$'\U0001F4DC\ufe0e' # 📜︎
   ERROR_ICON=$'\U274c\ufe0e'             # ❌︎
   EXIT_ICON=$'\U1f6d1\ufe0e'             # 🛑︎
   GREEN_CHECK_ICON=$'\U2705\ufe0e'       # ✅︎
@@ -159,6 +161,7 @@ function log_and_exit {
 ###
 ### Formats and routes a mouseover tooltip sequence strictly to stderr (Descriptor 2).
 ### Ensures the primary stdout data stream remains completely clean.
+### If HX_ICON_STYLE is 'none' then it does nothing.
 ###
 ### Arguments:
 ###   $1 - The visible text or icon printed directly to the terminal grid
@@ -167,38 +170,40 @@ function log_and_exit {
 ### Usage:
 ###   emit_icon_tooltip "$WARNING_ICON" "Battery Low"
 emit_icon_tooltip() {
-    # External protocol variables defining the OSC 8 hyperlink boundaries.
-    # Ghostty interprets the destination parameter string as visual tooltip text.
-    local OSC8_START=$'\e]8;;'
-    local OSC8_DIV=$'\e\\'
-    local OSC8_CLOSE=$'\e]8;;\e\\'
+    if [[ "${HX_ICON_STYLE:-}" != "none" ]]; then
+        # External protocol variables defining the OSC 8 hyperlink boundaries.
+        # Ghostty interprets the destination parameter string as visual tooltip text.
+        local OSC8_START=$'\e]8;;'
+        local OSC8_DIV=$'\e\\'
+        local OSC8_CLOSE=$'\e]8;;\e\\'
 
-    # SGR (Select Graphic Rendition) codes for styling.
-    local SGR_UNDERLINE_ON=$'\e[4m'
-    local SGR_RESET=$'\e[0m'
+        # SGR (Select Graphic Rendition) codes for styling.
+        local SGR_UNDERLINE_ON=$'\e[4m'
+        local SGR_RESET=$'\e[0m'
 
-    local icon="$1"
-    local tooltip="${2//\'/}"
-    tooltip="${tooltip//;/}"
-    tooltip="${tooltip//$'\x1b'/}"
+        local icon="$1"
+        local tooltip="${2//\'/}"
+        tooltip="${tooltip//;/}"
+        tooltip="${tooltip//$'\x1b'/}"
 
-    if [[ "${TERM:-}" == "emacs" || "${TERM:-}" == "dumb" || "${TERM:-}" == "glass" ]]; then
-        printf '%s' "$icon" >&2
-    elif [[ "$icon" =~ [[:alnum:]] ]]; then
-        # Ghostty ignores text= and shows the URI on hover,
-        # so we use the tooltip text *as* the URI.
-        #
-        #   OSC8_START  uri  OSC8_DIV           -> open hyperlink
-        #   [SGR_UNDERLINE_ON] text [SGR_RESET] -> optional underline
-        #   OSC8_CLOSE                          -> close hyperlink
-        printf '%s%s%s%s%s%s%s' \
-            "$OSC8_START" "$tooltip" "$OSC8_DIV" \
-            "$SGR_UNDERLINE_ON" "$icon" "$SGR_RESET" \
-            "$OSC8_CLOSE" >&2
-    else
-        printf '%s%s%s%s%s' \
-            "$OSC8_START" "$tooltip" "$OSC8_DIV" \
-            "$icon" \
-            "$OSC8_CLOSE" >&2
+        if [[ "${TERM:-}" == "emacs" || "${TERM:-}" == "dumb" || "${TERM:-}" == "glass" ]]; then
+            printf '%s' "$icon" >&2
+        elif [[ "$icon" =~ [[:alnum:]] ]]; then
+            # Ghostty ignores text= and shows the URI on hover,
+            # so we use the tooltip text *as* the URI.
+            #
+            #   OSC8_START  uri  OSC8_DIV           -> open hyperlink
+            #   [SGR_UNDERLINE_ON] text [SGR_RESET] -> optional underline
+            #   OSC8_CLOSE                          -> close hyperlink
+            printf '%s%s%s%s%s%s%s' \
+                   "$OSC8_START" "$tooltip" "$OSC8_DIV" \
+                   "$SGR_UNDERLINE_ON" "$icon" "$SGR_RESET" \
+                   "$OSC8_CLOSE" >&2
+        else
+            printf '%s%s%s%s%s' \
+                   "$OSC8_START" "$tooltip" "$OSC8_DIV" \
+                   "$icon" \
+                   "$OSC8_CLOSE" >&2
+        fi
     fi
 }

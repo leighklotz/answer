@@ -2,14 +2,9 @@
 #
 # tools - resolve native LLM tool calls with the toolex engine.
 #
-# Reads an Answer-pipeline conversation (JSON) on stdin, runs any pending
-# tool_calls through toolex.sh, and appends results as `tool` role messages.
+# Reads an Answer-pipeline conversation (JSON) on stdin, runs pending
+# tool_calls and any required follow-up inference through toolex.sh.
 # See doc/commands/tools.md.
-#
-## Argument parsing: any '-' argument is forwarded to toolex, and a following
-# argument that does not start with '-' is consumed as its value, so options
-# like `--workspace-dir DIR` stay with the engine instead of being read as
-# module specs.
 
 set -u -o pipefail
 
@@ -38,9 +33,7 @@ options (wrapper-owned; matched as whole arguments, never forwarded to toolex):
   --no-cache               do not read or write the cache
   --recache                recompute and rewrite the cache entry, deleting
                            any stale entry (also deleted when the engine
-                           fails)
-                           --cache, --no-cache, and --recache are mutually
-                           exclusive
+                           fails); cache flags are mutually exclusive
 
 options (forwarded verbatim to toolex):
   --log-level V | --log-level=V
@@ -58,7 +51,7 @@ environment:
                the incoming JSON and the raw engine output to stderr
   DEBUG        default engine log level to DEBUG unless --log-level given
 
-exit codes: 0 success | 1 engine missing/not executable | 2 usage error
+exit codes: 0 success | 1 engine missing/runtime failure | 2 usage error
 EOF
 }
 
@@ -87,9 +80,6 @@ while (( $# )); do
         --)             end_of_opts=true ;;
         -h|--help|help) usage
                         exit 2 ;;
-        # Wrapper-owned cache flags: matched as whole arguments before the
-        # generic '-*' forwarding branch, so they are never forwarded to the
-        # engine and never trigger the value-consumption heuristic below.
         --cache)        cache_mode=cache; cache_read=true ;;
         --no-cache)     cache_mode=off; cache_no=true ;;
         --recache)      cache_mode=run; cache_recache=true ;;
@@ -103,10 +93,6 @@ while (( $# )); do
         --log-level=*)  engine_opts+=("$1"); log_level_given=true ;;
         -*)
             engine_opts+=("$1")
-            # Consume an optional value: '--workspace-dir DIR'. Heuristic kept
-            # from the original: a value is any next argument not starting
-            # with '-'; a boolean flag placed just before a module spec is the
-            # known trade-off.
             if (( $# > 1 )) && [[ $2 != -* ]]; then
                 engine_opts+=("$2")
                 shift
@@ -117,11 +103,6 @@ while (( $# )); do
     shift
 done
 
-# The three cache flags are mutually exclusive; any two together is a usage
-# error (design-3 §2), reported before any other validation.
-# Compare with [[ ]], not (( )): these hold the words true/false, and under
-# `set -u` an arithmetic context would evaluate that value as a variable
-# name (`false: unbound variable`).
 cache_given=0
 [[ $cache_read  == true ]] && cache_given=$((cache_given + 1))
 [[ $cache_no    == true ]] && cache_given=$((cache_given + 1))
@@ -157,8 +138,6 @@ else
 fi
 
 # ------------------------------------------------------------------ flags ---
-# TOOLS_FLAGS is split on whitespace; '-' (not ':-') so an explicitly empty
-# value forwards no extra flags.
 IFS=$' \t\n' read -r -a tools_flag_args \
     <<<"${TOOLS_FLAGS---drop-tool-reasoning}"
 
@@ -177,8 +156,6 @@ done
 # Optional stdin source (design-3 §5): defaults to the real stdin, so the
 # uncached path runs the engine exactly as before.
 run_engine() {
-    # The conversation JSON on our stdin is passed straight through; the
-    # PIPELINE_MAGIC_HEADER is validated by the engine, not here.
     if [[ -n ${1:-} ]]; then
         "${cmd[@]}" < "$1"
         return $?
@@ -186,19 +163,14 @@ run_engine() {
     "${cmd[@]}"
 }
 
-# HX_NO_CACHE (exported by `hx cache disable`; it already disables
-# _find_cache_dir) wins over --cache/--recache: warn and degrade to off
-# (design-3 §2). Per-call flags cannot re-enable caching in a disabled
-# session. The degraded run falls through to the off path below.
 if [[ -n ${HX_NO_CACHE:-} && $cache_mode != off ]]; then
     log_warn "HX_NO_CACHE is set; ignoring the cache flags and running the engine uncached"
     cache_mode=off
 fi
 
 # Validate the engine's JSON conversation body, not its pipeline plumbing.
-# The engine can retain PIPELINE_MAGIC_HEADER on its first line; answer.sh
-# strips that header before _infer validates the array.  The cache validator
-# must do the same, while the stored/replayed bytes remain unchanged.
+# Cache compatibility is intentionally based on the JSON-array contract; the
+# engine itself is responsible for terminal-state validation.
 _tools_output_is_array() {
     local file=$1
     if [[ $(head -n 1 "$file") == "$PIPELINE_MAGIC_HEADER" ]]; then
@@ -211,17 +183,8 @@ _tools_output_is_array() {
 rc=0
 if [[ $cache_mode == off ]]; then
     if [[ -t 1 ]]; then
-        # Script-relative 'answer': resolution must not depend on PATH.
         if [[ -n ${TRACE:-} ]]; then
-            # Trace the invocation exactly as assembled above: TOOLEX_SH, engine
-            # options, --tools specs, TOOLS_FLAGS. Logging `cmd` directly (rather
-            # than parallel flag lists) keeps the trace line from drifting from
-            # what actually runs; `cmd` always has at least one element, so this
-            # is safe under `set -u`.
             log_trace "Calling: ${cmd[*]}"
-            # TRACE tees both the incoming conversation JSON (stdin) and the
-            # raw engine output (stdout) to stderr, as documented; cache mode
-            # does not tee the input (FIX 3).
             tee /dev/stderr | run_engine | tee /dev/stderr | "${SCRIPT_DIR}/answer" || rc=$?
         else
             run_engine | "${SCRIPT_DIR}/answer" || rc=$?
@@ -230,11 +193,7 @@ if [[ $cache_mode == off ]]; then
         run_engine || rc=$?
     fi
 else
-    # Spool stdin (once) so the key, the cache store, and the engine can
-    # all read it. The PIPELINE_MAGIC_HEADER is stripped from the copy
-    # that feeds the key: it is pipeline plumbing, not semantic content
-    # (design-3 §4), so tools stdin is keyed in the same sense as ask.sh
-    # stdin.
+    # Spool stdin once for the key, engine, and optional cache store.
     tmp_in=$(mktemp "${TMPDIR:-/tmp}/${PROG}.in.XXXXXX") || rc=1
     if (( rc == 0 )); then
         cat > "$tmp_in" || rc=$?
@@ -248,10 +207,7 @@ else
     fi
 
     if (( rc == 0 )); then
-        # Seed: engine_opts + module specs + TOOLS_FLAGS + realpath(TOOLEX_SH).
         key_seed="$(realpath "$TOOLEX_SH")"
-        # ${arr[@]+"${arr[@]}"} guards the expansions under `set -u` on
-        # bash 4.0-4.3, where an empty array still errors when expanded.
         for part in ${engine_opts[@]+"${engine_opts[@]}"} ${modules[@]+"${modules[@]}"}; do
             key_seed+=$'\n'"$part"
         done
@@ -262,23 +218,15 @@ else
         }
     fi
 
-    # --recache deletes any stale entry up front (design-3 §3); --cache
-    # replays a hit; --no-cache never reaches here.
     if [[ $cache_recache == true ]] && [[ -n $key ]]; then
         _tools_cache_del "$key"
     fi
 
-    # The hit body and the engine stdout are held in spool files, never in
-    # command substitutions, so no trailing-newline stripping by $( ) or
-    # printf '%s' occurs. Cache entries contain the headerless JSON body;
-    # replay emits the stored bytes.
     tmp_hit=$(mktemp "${TMPDIR:-/tmp}/${PROG}.hit.XXXXXX") || { rc=1; log_warn "could not create a temp file for the cached hit"; }
     tmp_out=$(mktemp "${TMPDIR:-/tmp}/${PROG}.out.XXXXXX") || { rc=1; log_warn "could not create a temp file for the engine output"; }
 
     hit=false
     if (( rc == 0 )) && [[ $cache_mode == cache ]] && [[ -n $key ]]; then
-        # A hit is "_tools_cache_get succeeded" (entry exists), not
-        # "body non-empty": an empty cached body is a hit, not a miss.
         if _tools_cache_get "$key" > "$tmp_hit"; then
             hit=true
         else
@@ -287,17 +235,9 @@ else
     fi
 
     if (( rc == 0 )) && [[ $hit == true ]]; then
-        # Replay: emit the cached bytes into the same output routing the
-        # engine would have used. TRACE cannot log the input here (FIX 3);
-        # it logs the Calling: line and the output.
-        # Cache-hit feedback: emit the cache-hit icon as an OSC 8 tooltip
-        # on stderr only, so stdout stays byte-identical; mirrors the
-        # _infer / _tools_cache_get pattern.
         emit_icon_tooltip "$CACHE_HIT_ICON" "file://$(_tools_cache_path "$key")"
         log_trace "Calling: ${cmd[*]}"
         if [[ -t 1 ]]; then
-            # Same output routing as a fresh run: answer renders the
-            # cached body; TRACE logs it rather than teeing (FIX 3).
             log_trace "cached output (not teed): $(cat "$tmp_hit")"
             cat "$tmp_hit" | "${SCRIPT_DIR}/answer" || rc=$?
         else
@@ -307,10 +247,6 @@ else
         run_engine "$tmp_in" > "$tmp_out"
         rc=$?
 
-        # Validation before store (design-3 §4): only a zero rc and a JSON
-        # array body are cached; failures are never cached. Validate after
-        # removing an optional pipeline header, but store the headerless body
-        # so the cache does not begin with pipeline plumbing.
         if (( rc == 0 )) && [[ -n $key ]] && \
            _tools_output_is_array "$tmp_out"; then
             if [[ $(head -n 1 "$tmp_out") == "$PIPELINE_MAGIC_HEADER" ]]; then
@@ -320,14 +256,15 @@ else
             fi
         fi
 
-        if [[ -t 1 ]]; then
-            # Same routing as the off path: answer receives the output;
-            # TRACE tees the raw engine output to stderr (FIX 3: the input
-            # is not teed in cache mode).
-            log_trace "Calling: ${cmd[*]}"
-            cat "$tmp_out" | "${SCRIPT_DIR}/answer" || rc=$?
-        else
-            cat "$tmp_out"
+        # Preserve abnormal engine exits rather than piping empty stdout to
+        # answer and hiding the original failure.
+        if (( rc == 0 )); then
+            if [[ -t 1 ]]; then
+                log_trace "Calling: ${cmd[*]}"
+                cat "$tmp_out" | "${SCRIPT_DIR}/answer" || rc=$?
+            else
+                cat "$tmp_out"
+            fi
         fi
     fi
 

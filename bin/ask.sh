@@ -10,6 +10,7 @@ source "${SCRIPT_DIR}/functions.sh"
 USE_SYSTEM_MSG=false
 PLAIN_INPUT=""
 TEE_MODE=""
+ANSWER_MODE=""
 PLAIN_INPUT_ATTACHMENT_SEPARATOR="\n\n"
 
 while [[ $# -gt 0 ]]; do
@@ -55,10 +56,6 @@ if [[ ! -t 0 || "$PLAIN_INPUT" == "1" ]]; then
         fi
         if [[ "$first_line" == "${PIPELINE_MAGIC_HEADER}" ]]; then
             is_history=true
-        else
-            # If it's not history and not -i, we treat the piped input as the content
-            # but we don't set PLAIN_INPUT="1" because we want to preserve the prompt merge logic below
-            :
         fi
     fi
 
@@ -74,32 +71,60 @@ if [[ ! -t 0 || "$PLAIN_INPUT" == "1" ]]; then
         _mktemp_reg "ask.XXXXXX.json" && clean_stdin_tmp="$MKTEMP_REG"
 
         tail -n +2 "$stdin_tmp" > "$clean_stdin_tmp"
+        clean_stdin=$(cat "$clean_stdin_tmp")
 
         log_debug "TEE_MODE=$TEE_MODE validating incoming history"
-        # A tools/toolex result is already a conversation array.  Do not run
-        # _infer here: inference can be needed by answer/TEE, but merging a new
-        # prompt must not turn into an API call or discard the history.  Append
-        # the new user message directly to the array.
-        clean_stdin=$(cat "$clean_stdin_tmp")
         if ! jq -e 'type == "array"' <<< "$clean_stdin" >/dev/null 2>&1; then
-            log_and_exit 2 "$0:  infer returned invalid JSON or a non-array history."
+            log_and_exit 2 "ask: incoming history is invalid JSON or is not an array."
+        fi
+
+        incoming_state=$(_conversation_state <<< "$clean_stdin")
+        if [[ "$incoming_state" == "invalid" ]]; then
+            log_and_exit 2 "ask: incoming history is empty, malformed, or ends in a non-conversation role."
         fi
 
         if [[ -n "$prompt" ]]; then
-            new_msg=$(jq -n --arg p "$prompt" '{"role":"user","content":$p}')
+            # Do not append a user turn directly to a pending user/tool turn:
+            # that leaves the preceding question unanswered.  Resolve it first.
+            # Pending assistant tool calls must go through tools, not answer.
+            case "$incoming_state" in
+                inference)
+                    log_debug "resolving incoming $incoming_state state before appending prompt"
+                    messages=$(printf "%s\n" "$clean_stdin" | _infer)
+                    infer_rc=$?
+                    if (( infer_rc != 0 )); then
+                        log_and_exit 1 "ask: failed to resolve the preceding conversation turn."
+                    fi
+                    incoming_state=$(_conversation_state <<< "$messages")
+                    if [[ "$incoming_state" == "tools" ]]; then
+                        log_and_exit 1 "ask: the preceding assistant message requests tool calls; pipe the history through tools before adding another prompt."
+                    elif [[ "$incoming_state" != "resolved" ]]; then
+                        log_and_exit 1 "ask: the preceding conversation turn did not resolve to an assistant text response."
+                    fi
+                    ;;
+                tools)
+                    log_and_exit 1 "ask: incoming history has pending tool calls; pipe it through tools before adding another prompt."
+                    ;;
+                resolved)
+                    messages="$clean_stdin"
+                    ;;
+                *)
+                    log_and_exit 2 "ask: unsupported incoming conversation state: $incoming_state"
+                    ;;
+            esac
 
-            # Pass the new message as JSON, not through a second input file.
-            # This keeps the merge independent of jq -s multi-file semantics
-            # and works for large or replayed toolex histories.
-            messages=$(jq -c --argjson new_msg "$new_msg" '. + [$new_msg]' <<< "$clean_stdin")
+            new_msg=$(jq -n --arg p "$prompt" '{"role":"user","content":$p}')
+            messages=$(jq -c --argjson new_msg "$new_msg" '. + [$new_msg]' <<< "$messages")
             merge_rc=$?
             if (( merge_rc != 0 )) || [[ -z "$messages" ]]; then
-                log_and_exit 2 "Failed to merge new prompt into conversation history (jq exit $merge_rc): new_msg=$new_msg clean_stdin=$clean_stdin"
+                log_and_exit 2 "Failed to merge new prompt into conversation history (jq exit $merge_rc)."
             fi
             if ! jq -e 'type == "array"' <<< "$messages" >/dev/null 2>&1; then
-                log_and_exit 2 "Failed to merge new prompt into conversation history: messages is not a JSON array: $messages"
+                log_and_exit 2 "Failed to merge new prompt into conversation history: messages is not a JSON array."
             fi
         else
+            # With no new prompt, preserve the state for the next filter.
+            # answer resolves inference states; tools resolves tool calls.
             messages="$clean_stdin"
         fi
     elif [[ -n "$prompt" ]]; then
@@ -111,44 +136,47 @@ if [[ ! -t 0 || "$PLAIN_INPUT" == "1" ]]; then
     fi
 elif [[ -n "$prompt" ]]; then
     log_debug "MODE: Interactive Command Line Argument (No stdin, no -i)"
-
     messages=$(jq -n --arg p "$prompt" '[{role:"user", content:$p}]')
 else
     exit 1
 fi
 
-
 # Apply system context if requested
 if [ "$USE_SYSTEM_MSG" = true ] && [ -n "$SYSTEM_MESSAGE" ]; then
-    # this fails if $SYSTEM_MESSAGE is large, but that is ok
     messages=$(jq --arg sys "$SYSTEM_MESSAGE" '[{role: "system", content: $sys}] + .' <<< "$messages")
 fi
 
 # --- CORE ROUTING ENGINE ---
 
-# If TEE_MODE, call _infer and print the last assistant reply to stderr, then print
-# the  header+full_convo to stdout.
-# Not in TEE_MODE and at terminal, literally pipe the header+full_convo to answer.
-# Not in TEE_MODE mode and in a pipe, header+full_convo.
-
 if [ -n "$TEE_MODE" ]; then
-    # Resolve the conversation state (idempotent)
+    # Resolve inference states idempotently.  Tool-call states pass through for
+    # the next filter instead of being printed as empty assistant text.
     full_convo=$(printf "%s\n" "$messages" | _infer)
+    infer_rc=$?
+    if (( infer_rc != 0 )); then
+        log_and_exit 1 "ask: inference failed."
+    fi
 
-    # Extract the last assistant reply
-    assistant_reply=$(jq -r '.[-1].content // empty' <<< "$full_convo" 2>/dev/null)
+    resolved_state=$(_conversation_state <<< "$full_convo")
+    case "$resolved_state" in
+        resolved)
+            assistant_reply=$(jq -r '.[-1].content // empty' <<< "$full_convo" 2>/dev/null)
+            printf '\n%s\n' "$assistant_reply" >&2
+            ;;
+        tools)
+            log_debug "assistant tool calls are pending; passing history to the next filter"
+            ;;
+        *)
+            log_and_exit 1 "ask: inference did not produce a resolved assistant response (state: $resolved_state)."
+            ;;
+    esac
 
-    # Print human-readable text to stderr
-    printf '\n%s\n' "$assistant_reply" >&2
-
-    # Forward full JSON history to stdout
     printf "%s\n%s\n" "${PIPELINE_MAGIC_HEADER}" "$full_convo"
 elif [ -t 1 ] || [ -n "$ANSWER_MODE" ]; then
-    # Contract Rule: If at EOL terminal, hand over to answer to print pristine markdown
     log_debug "At EOL in terminal: piping to answer"
     printf "%s\n%s\n" "${PIPELINE_MAGIC_HEADER}" "$messages" | "${SCRIPT_DIR}/answer"
 else
-    # Contract Rule: Inside a pipe, forward the updated full JSON history state
+    # Inside a pipe, forward the updated full JSON history state.
     messages_tooltip=$(jq -r '[.[] | select(.role=="user")] | last | .content' <<< "$messages" 2>/dev/null)
     messages_tooltip="${messages_tooltip:0:32}"
     emit_icon_tooltip "$USER_INPUT_ICON" "$messages_tooltip"
