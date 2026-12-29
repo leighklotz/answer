@@ -15,7 +15,6 @@ RAW_TEE_MODE=0
 MARKDOWN_TEE_MODE=0
 JSON_MODE=0
 
-# Parse arguments
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -t|--tee)
@@ -31,34 +30,42 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         *)
-            break # Stop parsing if an unknown argument is found
+            break
             ;;
     esac
 done
 
-# Read stdin and pass through the core infer engine to guarantee a resolved state.
-
+# Resolve user turns and tool results through the core inference engine.
+# Tool-call requests themselves remain pending for the tools filter; answer
+# must never mistake their null content (or a raw tool result) for final text.
 resolved_history=$(_infer)
-if [[ $? -ne 0 ]]; then
-   if [[ -n "${LOG_QUERIES}" ]]; then
-       printf -v msg "Cannot extract assistant message content from\n%s\n" "$resolved_history"
+infer_rc=$?
+if [[ $infer_rc -ne 0 ]]; then
+   if [[ -n "${LOG_QUERIES:-}" ]]; then
+       printf -v msg "Cannot resolve conversation history from\n%s\n" "$resolved_history"
        log_and_exit 1 "$msg"
    else
        log_and_exit 1 "Inference failed."
    fi
 fi
 
-# Print a newline to stderr to move the cursor past the cache icons
-# before the final output is printed to stderr console, unless icons are suppressed.
-if [[ -t 1 && "${HX_ICON_STYLE}" != 'none' ]]; then
+resolved_state=$(_conversation_state <<< "$resolved_history")
+if [[ "$resolved_state" == "tools" ]]; then
+    log_and_exit 1 "Assistant tool calls are still pending; pipe the history through tools before answer."
+elif [[ "$resolved_state" != "resolved" ]]; then
+    log_and_exit 1 "Conversation did not resolve to a final assistant text response (state: $resolved_state)."
+fi
+
+# Move the cursor past cache icons before final terminal output.
+if [[ -t 1 && "${HX_ICON_STYLE:-}" != 'none' ]]; then
   printf '\n' >&2
 fi
 
 # Extract strictly the text string content of the final assistant response.
-assistant_text=$(jq -r '.[-1].content | select (. != null) | tostring // empty' <<< "$resolved_history")
+assistant_text=$(jq -r '.[-1].content | select(type == "string")' <<< "$resolved_history")
 
-if [ -z "$assistant_text" ] || [ "$assistant_text" = "null" ]; then
-   if [[ -n "${LOG_QUERIES}" ]]; then
+if [ -z "$assistant_text" ]; then
+   if [[ -n "${LOG_QUERIES:-}" ]]; then
        printf -v msg "Cannot extract assistant message content from\n%s\n" "$resolved_history"
        log_and_exit 1 "$msg"
    else
@@ -66,28 +73,20 @@ if [ -z "$assistant_text" ] || [ "$assistant_text" = "null" ]; then
    fi
 fi
 
-# --tee
-# If --tee is active, always output the text preview to stderr for human readability.
 if [[ $RAW_TEE_MODE -eq 1 ]]; then
-    # stderr: assistant text
     emit_icon_tooltip "${TEE_ICON}" "${assistant_text:0:32}"
     printf '%s\n' "$assistant_text" >&2
 fi
 
 if [[ $MARKDOWN_TEE_MODE -eq 1 ]]; then
-    # stderr: assistant text piped through markdown viewer
     emit_icon_tooltip "${TEE_ICON}${MARKDOWN_ICON}" "${assistant_text:0:32}"
     printf '%s\n' "$assistant_text" | $ANSWER_MD_COMMAND >&2
 fi
 
-# stdout text/json
 if [[ $JSON_MODE -eq 1 ]]; then
-    # stdout: the full JSON conversation array preceded by the magic header for pipeline continuity.
     printf "%s\n%s\n" "${PIPELINE_MAGIC_HEADER}" "${resolved_history}"
-elif [[ -t 1 && -n "$HX_MD" ]]; then
-    # stdout: assistant response piped through markdown viewer
+elif [[ -t 1 && -n "${HX_MD:-}" ]]; then
     printf '%s\n' "$assistant_text" | $HX_MD
 else
-    # stdout: raw
     printf '%s\n' "$assistant_text"
 fi
