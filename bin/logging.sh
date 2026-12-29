@@ -21,6 +21,7 @@ if [[ "${HX_ICON_STYLE:-emoji}" == "emoji" ]]; then
   COMPUTER_ICON=$'\U0001f5a5\ufe0f'      # 🖥️
   CONVO_ICON=$'\U0001f4ad\ufe0f'         # 💭️
   DECISION_ICON=$'\u2696\ufe0f'          # ⚖️
+  DOCUMENTATION_ICON=$'\U0001F4DC\ufe0f' # 📜️
   ERROR_ICON=$'\u274c\ufe0f'             # ❌️
   EXIT_ICON=$'\U1f6d1\ufe0f'             # 🛑️
   GREEN_CHECK_ICON=$'\u2705\ufe0f'       # ✅️
@@ -51,6 +52,7 @@ else
   COMPUTER_ICON=$'\U0001f5a5\ufe0e'      # 🖥︎
   CONVO_ICON=$'\U0001f4ad\ufe0e'         # 💭︎
   DECISION_ICON=$'\u2696\ufe0e'          # ⚖︎
+  DOCUMENTATION_ICON=$'\U0001F4DC\ufe0e' # 📜︎
   ERROR_ICON=$'\U274c\ufe0e'             # ❌︎
   EXIT_ICON=$'\U1f6d1\ufe0e'             # 🛑︎
   GREEN_CHECK_ICON=$'\U2705\ufe0e'       # ✅︎
