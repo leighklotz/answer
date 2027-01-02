@@ -13,7 +13,7 @@ function hx () {
     local OSC8_CLOSE=$'\e]8;;\e\\'
 
     [[ "${BASH_VERSINFO[0]}" -lt 4 ]] && {
-        echo "ERROR: bash 4+ required." >&2
+        echo "ERROR: bash ${BASH_VERSINFO}: version 4+ required." >&2
         return 1
     }
 
